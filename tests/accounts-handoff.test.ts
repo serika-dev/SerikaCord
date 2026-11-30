@@ -7,6 +7,7 @@ import {
   loginReturnPath,
   parseHandoffError,
   passkeyStartHref,
+  parseHandoffProvider,
   sanitizeNextPath,
 } from "@/lib/accountsHandoff";
 import {
@@ -263,5 +264,26 @@ describe("error codes", () => {
 
   test("passkeys are managed on the accounts security page", () => {
     expect(new URL(ACCOUNTS_SECURITY_URL).origin).toBe("https://accounts.serika.dev");
+  });
+});
+
+describe("sign in straight with a provider (via)", () => {
+  test("the start link carries the provider and skips the passkey prompt", () => {
+    const href = passkeyStartHref("/channels/me", { via: "anilist" });
+    const url = new URL(href, "https://serika.chat");
+    expect(url.searchParams.get("via")).toBe("anilist");
+    expect(url.searchParams.get("passkey")).toBe("0");
+  });
+
+  test("only known providers are passed on", () => {
+    expect(parseHandoffProvider("myanimelist")).toBe("myanimelist");
+    expect(parseHandoffProvider("evil")).toBeNull();
+    expect(parseHandoffProvider(undefined)).toBeNull();
+  });
+
+  test("the Serika Accounts hand-off URL includes via", () => {
+    const url = new URL(buildHandoffStartUrl({ accountsBase: "https://accounts.serika.dev", redirectUri: "https://serika.chat/api/auth/accounts/callback", state: "s".repeat(32), challenge: "c".repeat(43), passkey: false, via: "github" }));
+    expect(url.searchParams.get("via")).toBe("github");
+    expect(url.searchParams.get("passkey")).toBeNull();
   });
 });

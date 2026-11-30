@@ -7,6 +7,7 @@
 ## Unreleased
 
 ### Features
+- **Sign in with Discord, GitHub, AniList or MyAnimeList** — the login page can send you straight to that sign-in on Serika Accounts (AniList and MyAnimeList once linked there).
 
 ### Changes
 

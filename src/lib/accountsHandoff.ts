@@ -58,11 +58,19 @@ export function sanitizeNextPath(value: unknown): string {
  * Serika Accounts sign-in page without starting the passkey prompt (used for
  * accounts that need a two-factor code).
  */
-export function passkeyStartHref(next: string, opts: { passkey?: boolean } = {}): string {
+/** Sign-ins Serika Accounts can go straight to (AniList / MyAnimeList once linked there). */
+export const HANDOFF_PROVIDERS = ["discord", "github", "anilist", "myanimelist"] as const;
+export type HandoffProvider = (typeof HANDOFF_PROVIDERS)[number];
+export function parseHandoffProvider(value: unknown): HandoffProvider | null {
+  return typeof value === "string" && (HANDOFF_PROVIDERS as readonly string[]).includes(value) ? (value as HandoffProvider) : null;
+}
+
+export function passkeyStartHref(next: string, opts: { passkey?: boolean; via?: HandoffProvider } = {}): string {
   const params = new URLSearchParams();
   const safeNext = sanitizeNextPath(next);
   if (safeNext !== DEFAULT_NEXT_PATH) params.set("next", safeNext);
-  if (opts.passkey === false) params.set("passkey", "0");
+  if (opts.passkey === false || opts.via) params.set("passkey", "0");
+  if (opts.via) params.set("via", opts.via);
   const query = params.toString();
   return query ? `${HANDOFF_START_PATH}?${query}` : HANDOFF_START_PATH;
 }
