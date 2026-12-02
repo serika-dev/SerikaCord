@@ -176,6 +176,8 @@ export function buildHandoffStartUrl(opts: {
   state: string;
   challenge: string;
   passkey: boolean;
+  /** Straight to Discord / GitHub / AniList / MyAnimeList sign-in on Serika Accounts. */
+  via?: string | null;
 }): string {
   const url = new URL('/api/auth/handoff/start', opts.accountsBase);
   url.searchParams.set('product', HANDOFF_PRODUCT_ID);
@@ -184,6 +186,7 @@ export function buildHandoffStartUrl(opts: {
   url.searchParams.set('code_challenge', opts.challenge);
   url.searchParams.set('code_challenge_method', 'S256');
   if (opts.passkey) url.searchParams.set('passkey', '1');
+  if (opts.via) url.searchParams.set('via', opts.via);
   return url.toString();
 }
 

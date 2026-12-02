@@ -63,6 +63,7 @@ import {
   loginReturnPath,
   sanitizeNextPath,
   type HandoffErrorCode,
+  parseHandoffProvider,
 } from '../accountsHandoff';
 import {
   parseSavedAccounts,
@@ -737,7 +738,8 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
   .get('/accounts/start', async ({ query, request }) => {
     const q = query as Record<string, unknown>;
     const next = sanitizeNextPath(q.next);
-    const passkey = String(q.passkey) !== '0';
+    const via = parseHandoffProvider(q.via);
+    const passkey = String(q.passkey) !== '0' && !via;
 
     const limited = await checkRateLimit('handoffStart', getClientIP(request));
     if (!limited.success) return handoffRedirect(loginReturnPath(next, { error: 'passkey_rate_limited' }));
@@ -759,6 +761,7 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
       const restart = new URL(HANDOFF_START_PATH, callbackUrl.origin);
       if (next !== DEFAULT_NEXT_PATH) restart.searchParams.set('next', next);
       if (!passkey) restart.searchParams.set('passkey', '0');
+      if (via) restart.searchParams.set('via', via);
       restart.searchParams.set('hop', '1');
       return handoffRedirect(restart.toString());
     }
@@ -778,7 +781,7 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
     }
 
     return handoffRedirect(
-      buildHandoffStartUrl({ accountsBase: config.ACCOUNTS_PUBLIC_URL, redirectUri, state, challenge, passkey }),
+      buildHandoffStartUrl({ accountsBase: config.ACCOUNTS_PUBLIC_URL, redirectUri, state, challenge, passkey, via }),
       handoffCookie(flowId),
     );
   })

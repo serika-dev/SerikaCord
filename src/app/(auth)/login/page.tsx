@@ -297,6 +297,7 @@ function LoginForm() {
                 <span className="h-px flex-1 bg-white/[0.08]" />
               </div>
               <PasskeyButton href={passkeyHref} pending={passkeyPending} onStart={startPasskey} label={gt("Sign in with passkey")} />
+              <ProviderButtons redirectTo={redirectTo} />
             </>
           )}
 
@@ -335,6 +336,7 @@ function LoginForm() {
           />
 
           <PasskeyButton href={passkeyHref} pending={passkeyPending} onStart={startPasskey} label={gt("Sign in with passkey")} />
+          <ProviderButtons redirectTo={redirectTo} />
 
           {/* Switch to password/email login */}
           <button
@@ -357,6 +359,42 @@ function LoginForm() {
           </p>
         </div>
       )}
+    </div>
+  );
+}
+
+
+type SignInProvider = "discord" | "github" | "anilist" | "myanimelist";
+
+function ProviderMark({ provider, className = "h-5 w-5" }: { provider: SignInProvider; className?: string }) {
+  // Brand marks from Dashboard Icons (Discord, GitHub) and Simple Icons (AniList, MyAnimeList):
+  // see public/sign-in-providers/README.txt.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={`/sign-in-providers/${provider}.svg`} alt="" aria-hidden="true" className={className} draggable={false} />;
+}
+
+
+/** Straight to that sign-in on Serika Accounts (AniList / MyAnimeList once linked there). */
+function ProviderButtons({ redirectTo }: { redirectTo: string }) {
+  const providers: [SignInProvider, string][] = [
+    ["discord", "Discord"],
+    ["github", "GitHub"],
+    ["anilist", "AniList"],
+    ["myanimelist", "MyAnimeList"],
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {providers.map(([via, label]) => (
+        <a
+          key={via}
+          href={passkeyStartHref(redirectTo, { via })}
+          aria-label={label}
+          className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-sm font-medium text-white/90 transition-colors hover:border-[#8B5CF6]/50 hover:bg-white/[0.07]"
+        >
+          <ProviderMark provider={via} className="h-[18px] w-[18px] shrink-0" />
+          <span className="truncate">{label}</span>
+        </a>
+      ))}
     </div>
   );
 }
