@@ -121,10 +121,8 @@ const HASHES_KEY = 'safety:scam-hashes';
 export async function isStaffAccount(userId: string): Promise<boolean> {
   const user = await User.findById(userId).catch(() => null);
   if (!user) return false;
-  if (user.isStaff) return true;
-  const { getUserStaffAccess } = await import('@/lib/services/staffAuth');
-  const access = await getUserStaffAccess({ ...user, isBanned: false }).catch(() => null);
-  return Boolean(access && (access.isSuperAdmin || access.permissions.length > 0 || access.roles.length > 0));
+  const { isStaffUser } = await import('@/lib/services/staffAuth');
+  return isStaffUser(user).catch(() => false);
 }
 
 /** Only a super admin may put strikes / restrictions on another staff account. */

@@ -8,6 +8,8 @@ export interface StaffAccess {
   permissions: StaffPermission[];
   isSuperAdmin: boolean;
   roles: { id: string; name: string }[];
+  /** "directory" = from the serika.moe staff directory; "legacy" = local fallback used until it first loads. */
+  source?: "directory" | "legacy";
 }
 
 const EMPTY_ACCESS: StaffAccess = { permissions: [], isSuperAdmin: false, roles: [] };

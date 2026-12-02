@@ -20,6 +20,8 @@ export interface StaffAccess {
   permissions: StaffPermission[];
   isSuperAdmin: boolean;
   roles: StaffRole[];
+  /** Where the access came from: the serika.moe staff directory, or the local fallback used until it first loads. */
+  source?: 'directory' | 'legacy';
 }
 export interface StaffIdentity {
   id?: string;
@@ -27,15 +29,6 @@ export interface StaffIdentity {
   staffRole?: string | null;
   badges?: readonly string[] | null;
   isBanned?: boolean | null;
-}
-export interface StaffMember {
-  id: string;
-  username: string;
-  displayName: string | null;
-  avatar: string | null;
-  isSuperAdmin: boolean;
-  roleIds: string[];
-  permissions: StaffPermission[];
 }
 
 const permissionSet: ReadonlySet<string> = new Set(STAFF_PERMISSIONS);
@@ -51,11 +44,16 @@ export function normalizeStaffPermissions(values: readonly string[]): StaffPermi
   return STAFF_PERMISSIONS.filter((permission) => requested.has(permission));
 }
 
-/** Preserve the platform's existing explicit administrator/developer accounts. */
+/** Legacy fallback (directory never loaded): explicit administrator/developer accounts. */
 export function isLegacySuperAdmin(user: StaffIdentity | null | undefined): boolean {
   if (!user) return false;
   return !!((user.isStaff && user.staffRole === 'admin') ||
     user.badges?.includes('admin') || user.badges?.includes('serikacord_developer'));
+}
+
+/** Legacy fallback: whether an account counts as staff at all (flag, admin badges or any local role). */
+export function isLegacyStaffAccount(user: StaffIdentity, roles: readonly StaffRole[] = []): boolean {
+  return !!user.isStaff || isLegacySuperAdmin(user) || roles.length > 0;
 }
 
 export function resolveStaffAccess(user: StaffIdentity, roles: readonly StaffRole[] = []): StaffAccess {
@@ -70,45 +68,6 @@ export function resolveStaffAccess(user: StaffIdentity, roles: readonly StaffRol
 
 export function hasStaffPermission(access: Pick<StaffAccess, 'permissions' | 'isSuperAdmin'> | null | undefined, permission: StaffPermission): boolean {
   return !!access && (access.isSuperAdmin || access.permissions.includes(permission));
-}
-
-export function canDelegateStaffPermissions(access: StaffAccess, permissions: readonly string[]): boolean {
-  return permissions.every((permission) => isStaffPermission(permission) && hasStaffPermission(access, permission));
-}
-
-/** Used for both updates and deletes, before writes and within their transaction. */
-export function staffRoleMutationError(
-  actorId: string,
-  access: StaffAccess,
-  previous: readonly string[],
-  next: readonly string[],
-  assignedUserIds: readonly string[] = [],
-): string | null {
-  if (!hasStaffPermission(access, 'staff.manage')) return 'Staff management permission required';
-  if (!canDelegateStaffPermissions(access, previous) || !canDelegateStaffPermissions(access, next)) {
-    return 'You can only manage permissions you have';
-  }
-  if (!access.isSuperAdmin && assignedUserIds.includes(actorId)) {
-    return 'Ask another staff manager to change a role assigned to you';
-  }
-  return null;
-}
-
-export function staffAssignmentError(
-  actorId: string,
-  access: StaffAccess,
-  target: StaffIdentity,
-  previous: readonly string[],
-  next: readonly string[],
-): string | null {
-  if (!hasStaffPermission(access, 'staff.manage')) return 'Staff management permission required';
-  if (target.id === actorId) return 'Ask another staff manager to change your assignments';
-  if (isLegacySuperAdmin(target)) return 'Legacy administrators are managed through their existing administrator access';
-  if (target.isBanned && next.length > 0) return 'Cannot assign staff roles to a banned account';
-  if (!canDelegateStaffPermissions(access, previous) || !canDelegateStaffPermissions(access, next)) {
-    return 'You can only manage members whose permissions you have';
-  }
-  return null;
 }
 
 export function privilegedBadgeMutationError(
@@ -137,12 +96,9 @@ export function sameStaffAuthoritySnapshot(left: StaffIdentity, right: StaffIden
   return before.length === after.length && before.every((badge, index) => badge === after[index]);
 }
 
-/** Unsuspending staff restores their grants, even though banned access resolves empty. */
-export function staffUnbanError(access: StaffAccess, target: StaffIdentity, roles: readonly StaffRole[] = []): string | null {
+/** Unsuspending staff restores their access (a ban only hides it), so only a super administrator may unban staff. */
+export function staffUnbanError(access: StaffAccess, targetIsStaff: boolean): string | null {
   if (!hasStaffPermission(access, 'users.moderate')) return 'User moderation permission required';
-  const restored = resolveStaffAccess({ ...target, isBanned: false }, roles);
-  if (!access.isSuperAdmin && (target.isStaff || restored.isSuperAdmin || roles.length > 0)) {
-    return 'Only a super administrator can restore a staff account';
-  }
+  if (!access.isSuperAdmin && targetIsStaff) return 'Only a super administrator can restore a staff account';
   return null;
 }

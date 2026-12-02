@@ -2,7 +2,8 @@ import { User } from '../models/User';
 import { AdminLog } from '../models/AdminLog';
 import { StaffRole } from '../models/StaffRole';
 import { checkRateLimit } from '../security';
-import { hasStaffPermission, resolveStaffAccess, type StaffIdentity, type StaffPermission } from '../staff/permissions';
+import { isStaffUserWith, resolveUserStaffAccess } from '../staff/directory';
+import { hasStaffPermission, type StaffIdentity, type StaffPermission } from '../staff/permissions';
 
 /** Missing additive tables mean no custom grants; other database errors fail closed. */
 export function isMissingStaffTable(error: unknown): boolean {
@@ -11,13 +12,24 @@ export function isMissingStaffTable(error: unknown): boolean {
   return dbError.code === '42P01' || (!!dbError.cause && isMissingStaffTable(dbError.cause));
 }
 
-export async function getUserStaffAccess(user: StaffIdentity & { id: string }) {
+/** Local role grants, only read as the fallback before the serika.moe staff directory first loads. */
+async function legacyRoles(userId: string) {
   try {
-    return resolveStaffAccess(user, await StaffRole.rolesForUser(user.id));
+    return await StaffRole.rolesForUser(userId);
   } catch (error) {
-    if (isMissingStaffTable(error)) return resolveStaffAccess(user);
+    if (isMissingStaffTable(error)) return [];
     throw error;
   }
+}
+
+/** Staff access from the serika.moe staff directory (src/lib/staff/directory.ts). Banned accounts get none. */
+export async function getUserStaffAccess(user: StaffIdentity & { id: string }) {
+  return resolveUserStaffAccess(user, () => legacyRoles(user.id));
+}
+
+/** Whether the account is staff at all, ban or not. Staff accounts are protected from bans and automatic strikes. */
+export async function isStaffUser(user: StaffIdentity & { id: string }) {
+  return isStaffUserWith(user, () => legacyRoles(user.id));
 }
 
 /** Re-read identity and assignments on every request, never trust cached JWT grants. */

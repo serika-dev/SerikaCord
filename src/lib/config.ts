@@ -21,6 +21,11 @@ export const config = {
   SERIKA_MOE_URL: process.env.SERIKA_MOE_URL || 'https://serika.moe',
   SERIKA_MOE_SERVICE_KEY: process.env.SERIKA_MOE_SERVICE_KEY || process.env.SERIKA_SERVICE_KEY || '',
 
+  // Serika staff directory: serika.moe decides who is SerikaCord staff
+  // (src/lib/staff/directory.ts). Unset key = the local staff settings apply.
+  SERIKA_STAFF_KEY: process.env.SERIKA_STAFF_KEY || '',
+  SERIKA_STAFF_URL: process.env.SERIKA_STAFF_URL || '',
+
   // Serika Wishlist — public wishlists shown in the profile Wishlist widget.
   SERIKA_WISHLIST_URL: (process.env.NEXT_PUBLIC_SERIKA_WISHLIST_URL || 'https://wish.serika.dev').replace(/\/+$/, ''),
 

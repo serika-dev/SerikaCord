@@ -4569,7 +4569,7 @@ export const api = new Elysia({ prefix: '/api' })
     const { TtsVoice } = await import('@/lib/models/TtsVoice');
     const voices = await TtsVoice.find({});
     const voice = voices.find((v) => v.referenceId === reference_id);
-    if (!voice || (voice.enabled === false && !user.isStaff)) {
+    if (!voice || (voice.enabled === false && !(await import('@/lib/services/staffAuth').then((m) => m.isStaffUser(user))))) {
       set.status = 400;
       return { error: 'Unknown voice' };
     }

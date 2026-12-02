@@ -13244,5 +13244,9 @@
   "01ad30dfea6cbf06": "Location: {country}",
   "e49ce24947fb4cda": "Only approve if you're signing in yourself right now. Never approve a link someone sent you.",
   "a74538a7917c1c96": "Play video",
-  "66335b0d22c5818d": "Embedded player"
+  "66335b0d22c5818d": "Embedded player",
+  "480f8ecb88134318": "スタッフは serika.moe で管理されています",
+  "bbba7ac80a635ba9": "ロールと権限は Serika のスタッフディレクトリから取得されます。そこで行った変更は 1 分以内に SerikaCord に反映されます。",
+  "5edc72274042ed5f": "すべてのスタッフツールにフルアクセスできます。",
+  "cdc403b4955b1f7c": "現在スタッフディレクトリに接続できないため、SerikaCord は以前のスタッフ設定を使用しています。"
 }

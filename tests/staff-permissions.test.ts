@@ -1,15 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  STAFF_PERMISSIONS, canDelegateStaffPermissions, hasStaffPermission, isLegacySuperAdmin,
+  STAFF_PERMISSIONS, hasStaffPermission, isLegacyStaffAccount, isLegacySuperAdmin,
   normalizeStaffPermissions, privilegedBadgeMutationError, resolveStaffAccess,
-  sameStaffAuthoritySnapshot, staffAssignmentError, staffRoleMutationError, staffUnbanError,
+  sameStaffAuthoritySnapshot, staffUnbanError,
   type StaffPermission, type StaffRole,
 } from '../src/lib/staff/permissions';
 
 function role(id: string, permissions: StaffPermission[]): StaffRole {
   return { id, name: id, description: '', permissions, createdAt: '', updatedAt: '' };
 }
-const manager = resolveStaffAccess({ id: 'manager' }, [role('manager-role', ['staff.manage', 'users.view', 'reports.manage'])]);
 const superAdmin = resolveStaffAccess({ isStaff: true, staffRole: 'admin' });
 
 describe('platform staff capability resolution', () => {
@@ -34,39 +33,6 @@ describe('platform staff capability resolution', () => {
   test('unknown grants are ignored and banned accounts have no access', () => {
     expect(normalizeStaffPermissions(['*', 'admin', 'users.view', 'users.view'])).toEqual(['users.view']);
     expect(resolveStaffAccess({ isBanned: true, badges: ['admin'] }, [role('manager', ['staff.manage'])])).toEqual({ permissions: [], roles: [], isSuperAdmin: false });
-  });
-});
-
-describe('staff delegation boundaries', () => {
-  test('managers can delegate only exact known capabilities they hold', () => {
-    expect(canDelegateStaffPermissions(manager, ['users.view'])).toBe(true);
-    expect(canDelegateStaffPermissions(manager, ['users.moderate'])).toBe(false);
-    expect(canDelegateStaffPermissions(superAdmin, ['*'])).toBe(false);
-    expect(staffRoleMutationError('manager', manager, [], ['users.view'])).toBeNull();
-  });
-  test('managing an existing more powerful role is denied even when stripping grants', () => {
-    expect(staffRoleMutationError('manager', manager, ['users.moderate'], [])).not.toBeNull();
-    expect(staffRoleMutationError('manager', manager, [], ['changelog.publish'])).not.toBeNull();
-  });
-  test('a delegated manager cannot change their assigned role or own assignments', () => {
-    expect(staffRoleMutationError('manager', manager, ['users.view'], [], ['manager'])).not.toBeNull();
-    expect(staffAssignmentError('manager', manager, { id: 'manager' }, [], [])).not.toBeNull();
-    expect(staffRoleMutationError('admin', superAdmin, ['staff.manage'], [], ['admin'])).toBeNull();
-  });
-  test('member assignment checks both removed and granted access', () => {
-    expect(staffAssignmentError('manager', manager, { id: 'other' }, ['users.view'], ['reports.manage'])).toBeNull();
-    expect(staffAssignmentError('manager', manager, { id: 'other' }, ['changelog.publish'], [])).not.toBeNull();
-    expect(staffAssignmentError('manager', manager, { id: 'other' }, [], ['users.moderate'])).not.toBeNull();
-  });
-  test('legacy administrators stay protected and banned accounts may only lose access', () => {
-    expect(staffAssignmentError('admin', superAdmin, { id: 'other', badges: ['admin'] }, [], [])).not.toBeNull();
-    expect(staffAssignmentError('admin', superAdmin, { id: 'other', isBanned: true }, [], ['users.view'])).not.toBeNull();
-    expect(staffAssignmentError('admin', superAdmin, { id: 'other', isBanned: true }, ['users.view'], [])).toBeNull();
-  });
-  test('non-managers cannot manage otherwise delegable capabilities', () => {
-    const access = resolveStaffAccess({}, [role('reader', ['users.view'])]);
-    expect(staffRoleMutationError('reader', access, [], ['users.view'])).not.toBeNull();
-    expect(staffAssignmentError('reader', access, { id: 'other' }, [], ['users.view'])).not.toBeNull();
   });
 });
 
@@ -110,16 +76,20 @@ describe('concurrent badge replacements', () => {
 
 describe('restoring suspended staff', () => {
   const moderator = resolveStaffAccess({}, [role('moderator', ['users.moderate'])]);
-  test('delegated moderation can restore ordinary accounts but not dormant staff grants', () => {
-    expect(staffUnbanError(moderator, { isBanned: true })).toBeNull();
-    expect(staffUnbanError(moderator, { isBanned: true, badges: ['admin'] })).not.toBeNull();
-    expect(staffUnbanError(moderator, { isBanned: true, badges: ['serikacord_developer'] })).not.toBeNull();
-    expect(staffUnbanError(moderator, { isBanned: true }, [role('staff', ['changelog.publish'])])).not.toBeNull();
-    expect(staffUnbanError(moderator, { isBanned: true }, [role('empty-staff', [])])).not.toBeNull();
+  test('delegated moderation can restore ordinary accounts but not staff', () => {
+    expect(staffUnbanError(moderator, false)).toBeNull();
+    expect(staffUnbanError(moderator, true)).not.toBeNull();
   });
   test('superadmins can restore staff accounts and ordinary users cannot unban', () => {
-    expect(staffUnbanError(superAdmin, { isBanned: true, badges: ['admin'] })).toBeNull();
-    expect(staffUnbanError(superAdmin, { isBanned: true }, [role('staff', ['staff.manage'])])).toBeNull();
-    expect(staffUnbanError(resolveStaffAccess({}), { isBanned: true })).not.toBeNull();
+    expect(staffUnbanError(superAdmin, true)).toBeNull();
+    expect(staffUnbanError(resolveStaffAccess({}), false)).not.toBeNull();
+  });
+  test('legacy fallback: flags, admin badges and any local role (even empty) count as staff', () => {
+    expect(isLegacyStaffAccount({ isBanned: true })).toBe(false);
+    expect(isLegacyStaffAccount({ isBanned: true, badges: ['admin'] })).toBe(true);
+    expect(isLegacyStaffAccount({ isBanned: true, badges: ['serikacord_developer'] })).toBe(true);
+    expect(isLegacyStaffAccount({ isStaff: true, staffRole: 'moderator' })).toBe(true);
+    expect(isLegacyStaffAccount({}, [role('staff', ['changelog.publish'])])).toBe(true);
+    expect(isLegacyStaffAccount({}, [role('empty-staff', [])])).toBe(true);
   });
 });
