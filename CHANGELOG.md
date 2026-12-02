@@ -17,6 +17,7 @@
 ### Bug Fixes
 - Discover on phones shows the server list, title and search again instead of a blank page (CORD-95)
 - The Add, Explore and Download buttons in the phone server list use your accent color instead of always green
+- The status banner on the homepage now only shows when SerikaCord itself is affected, and no longer repeats an old incident title after it was resolved
 
 ### Performance
 
