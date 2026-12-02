@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useMemo, useCallback, useDeferredValue } f
 import dynamic from "next/dynamic";
 import { MountWhenOpened } from "@/components/ui/MountWhenOpened";
 import { useStaffAccess } from "@/hooks/useStaffAccess";
-import type { StaffPermission } from "@/lib/staff/permissions";
+import { STAFF_PERMISSIONS, type StaffPermission } from "@/lib/staff/permissions";
 import { getConnectionIcon } from "@/components/user/ConnectionIcon";
 import { SerikaWishlistSettingsCard } from "@/components/user/ProfileWishlistWidget";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
@@ -153,7 +153,8 @@ function allTimeZones(): string[] {
 
 const ADMIN_TAB_PERMISSIONS: Record<string, StaffPermission[]> = {
   "admin-users": ["users.view"],
-  "admin-staff": ["staff.manage"],
+  // Read-only view of your own access (staff are managed on serika.moe), open to all staff.
+  "admin-staff": [...STAFF_PERMISSIONS],
   "admin-changelogs": ["changelog.manage", "changelog.publish"],
   "admin-servers": ["servers.view"],
   "admin-badges": ["badges.manage"],
@@ -2225,8 +2226,8 @@ export function UserSettingsDialog({ open, onOpenChange, initialTab }: UserSetti
               {/* Feedback & bugs */}
               {activeTab === "bug-reports" && <BugReportPanel />}
 
-              <MountWhenOpened open={activeTab === "admin-staff" && can("staff.manage")}>
-                {activeTab === "admin-staff" && can("staff.manage") && <AdminStaffPanel key={user?.id} access={staffAccess} />}
+              <MountWhenOpened open={activeTab === "admin-staff" && isStaff}>
+                {activeTab === "admin-staff" && isStaff && <AdminStaffPanel key={user?.id} access={staffAccess} />}
               </MountWhenOpened>
               <MountWhenOpened open={activeTab === "admin-changelogs" && canOpenAdminTab(activeTab)}>
                 {activeTab === "admin-changelogs" && canOpenAdminTab(activeTab) && <AdminChangelogsPanel key={user?.id} canManage={can("changelog.manage")} canPublish={can("changelog.publish")} />}

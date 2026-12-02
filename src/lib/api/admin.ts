@@ -9,8 +9,9 @@ import { TtsSound } from '@/lib/models/TtsSound';
 import { BugReport } from '@/lib/models/BugReport';
 import { StaffMutationError, StaffRole } from '@/lib/models/StaffRole';
 import type { IInstance } from '@/lib/models/Instance';
-import { getStaffAuth, getUserStaffAccess } from '@/lib/services/staffAuth';
+import { getStaffAuth, isStaffUser } from '@/lib/services/staffAuth';
 import { privilegedBadgeMutationError, type StaffIdentity } from '@/lib/staff/permissions';
+import { directoryEntryForUser, directoryStaffRoles, getStaffDirectory } from '@/lib/staff/directory';
 
 // System user ID for Serika Broadcast
 export const SERIKA_BROADCAST_ID = '00000000-0000-0000-0000-000000000001';
@@ -67,6 +68,11 @@ export const adminRoutes = new Elysia({ prefix: '/admin' })
     filtered.sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
     const total = filtered.length;
     const users = filtered.slice(skip, skip + limitNum);
+    // Staff are listed on serika.moe; the local flag is only used before that list first loads.
+    const directory = await getStaffDirectory().getState();
+    const isStaffRow = (u: (typeof users)[number]) => directory.status === 'ready'
+      ? !!directoryEntryForUser(directory.snapshot, u.id)
+      : directory.status === 'expired' ? false : !!u.isStaff;
 
     return {
       users: users.map(u => ({
@@ -78,7 +84,7 @@ export const adminRoutes = new Elysia({ prefix: '/admin' })
         badges: u.badges,
         isVerified: u.isVerified,
         isBanned: u.isBanned,
-        isStaff: u.isStaff,
+        isStaff: isStaffRow(u),
         createdAt: u.createdAt,
       })),
       pagination: {
@@ -126,8 +132,8 @@ export const adminRoutes = new Elysia({ prefix: '/admin' })
       isVerified: targetUser.isVerified,
       isBanned: targetUser.isBanned,
       banReason: targetUser.banReason,
-      isStaff: targetUser.isStaff,
-      staffRole: targetUser.staffRole,
+      isStaff: await isStaffUser(targetUser),
+      staffRole: await directoryStaffRoles(targetUser.id).then((roles) => roles === undefined ? targetUser.staffRole : roles?.join(', ') || null),
       isPremium: targetUser.isPremium,
       premiumSince: targetUser.premiumSince,
       createdAt: targetUser.createdAt,
@@ -160,9 +166,8 @@ export const adminRoutes = new Elysia({ prefix: '/admin' })
       return { error: 'User not found' };
     }
 
-    // Custom staff grants and legacy administrator badges are protected too.
-    const targetAccess = await getUserStaffAccess({ ...targetUser, isBanned: false });
-    if (targetUser.id === user.id || targetUser.isStaff || targetAccess.permissions.length > 0 || targetAccess.roles.length > 0) {
+    // Anyone in the serika.moe staff directory is protected (src/lib/staff/directory.ts).
+    if (targetUser.id === user.id || await isStaffUser(targetUser)) {
       set.status = 400;
       return { error: 'Cannot ban staff members' };
     }

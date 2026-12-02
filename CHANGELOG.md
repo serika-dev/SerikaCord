@@ -9,6 +9,7 @@
 ### Features
 
 ### Changes
+- **Staff are managed on serika.moe** — SerikaCord staff and their permissions now come from the Serika staff directory (serika.moe → Admin → Staff). Settings → Staff Roles shows your own roles and permissions with a link there; roles can no longer be created or assigned inside SerikaCord.
 
 ### Bug Fixes
 - Discover on phones shows the server list, title and search again instead of a blank page (CORD-95)

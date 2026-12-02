@@ -94,7 +94,7 @@ and the mobile My Account page.
 | Kick / ban / timeout | `canKickMembers`, `canModerateMembers`, `canTimeoutMembers` | servers.ts |
 | DMs | caller must be a recipient of the DM channel | dms.ts |
 | Activity fan-out | recipients must be members; channels with overwrites or private threads re-check `checkChannelAccess` per recipient | activity.ts `deliverLocally` |
-| Staff panel `/api/admin` | `getAdminAuth`: admin staff role or admin/developer badge, re-read from DB, `admin` rate limit | admin.ts |
+| Staff panel `/api/admin` | `getStaffAuth`: permission from the serika.moe staff directory (local staff columns only before it first loads), user re-read from DB, `admin` rate limit | admin.ts, staffAuth.ts, staff/directory.ts |
 | Service-to-service `/api/internal` | `x-service-key` must equal `ACCOUNTS_SERVICE_KEY` | index.ts |
 | Developer portal | application owner/team only | developers.ts |
 

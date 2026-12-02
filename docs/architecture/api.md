@@ -51,11 +51,11 @@ when Next runs alone.
   const { user, error: authError } = await getAuth(headers, cookie as Record<string, { value?: unknown }>);
   if (!user) { set.status = 401; return { error: authError || 'Unauthorized' }; }
   ```
-- **Staff**: `getStaffAuth` in `services/staffAuth.ts` re-reads the user and
-  assigned roles, applies the `admin` rate limit, and checks an explicit
-  capability on every protected endpoint. Existing administrators/developer
-  badges retain full access. Custom roles combine allow-only capabilities;
-  badges do not grant custom roles. See [Staff and changelogs](staff-and-changelogs.md).
+- **Staff**: `getStaffAuth` in `services/staffAuth.ts` re-reads the user,
+  applies the `admin` rate limit, and checks an explicit capability on every
+  protected endpoint. Staff and their permissions come from the serika.moe
+  staff directory (`src/lib/staff/directory.ts`; `*` = super-admin). See
+  [Staff and changelogs](staff-and-changelogs.md).
 - **Bots**: `authenticateBot` in `botApi.ts` accepts `Authorization: Bot
   <token>` (or the bare token) and resolves the application and its bot user.
 - **Service calls**: `/api/internal/*` compares `x-service-key` with

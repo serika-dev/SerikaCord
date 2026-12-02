@@ -13244,5 +13244,9 @@
   "01ad30dfea6cbf06": "Location: {country}",
   "e49ce24947fb4cda": "Only approve if you're signing in yourself right now. Never approve a link someone sent you.",
   "a74538a7917c1c96": "Play video",
-  "66335b0d22c5818d": "Embedded player"
+  "66335b0d22c5818d": "Embedded player",
+  "480f8ecb88134318": "Staff are managed on serika.moe",
+  "bbba7ac80a635ba9": "Roles and permissions come from the Serika staff directory. Changes made there reach SerikaCord within a minute.",
+  "5edc72274042ed5f": "Full access to every staff tool.",
+  "cdc403b4955b1f7c": "The staff directory can't be reached right now, so SerikaCord is using its previous staff settings."
 }
