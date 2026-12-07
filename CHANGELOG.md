@@ -1,10 +1,28 @@
 # SerikaCord — Full Changelog
 
-**298 commits** · Jan 22 – Jul 21, 2026 · v0.0.1 → v2.8.0.
+**298 commits** · Jan 22 – Jul 21, 2026 · v0.0.1 → v2.9.0.
 
 ---
 
 ## Unreleased
+
+### Features
+
+### Changes
+
+### Bug Fixes
+
+### Performance
+
+### Security
+
+### Removed
+
+---
+
+## v2.9.0 — 2026-12-07
+
+**Tag:** `v2.9.0` · **Commit:** `d3420c7e`
 
 ### Features
 - **Sign in with Discord, GitHub, AniList or MyAnimeList** — the login page can send you straight to that sign-in on Serika Accounts (AniList and MyAnimeList once linked there).
@@ -22,12 +40,6 @@
 - You now get a message when you're restricted from chatting, like you do for strikes
 - Appeals can be filed for 6 months after a decision, as the Terms say
 - Trust & Safety reviewers can approve suspension appeals and restore accounts without extra permissions
-
-### Performance
-
-### Security
-
-### Removed
 
 ---
 
