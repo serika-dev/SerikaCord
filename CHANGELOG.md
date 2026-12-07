@@ -12,7 +12,6 @@
 
 ### Changes
 - **Staff are managed on serika.moe** — SerikaCord staff and their permissions now come from the Serika staff directory (serika.moe → Admin → Staff). Settings → Staff Roles shows your own roles and permissions with a link there; roles can no longer be created or assigned inside SerikaCord.
-- Spanish, French, Italian, Danish, Norwegian, Indonesian and Chinese are now fully translated, along with Swedish, Russian, Portuguese and Korean
 - Spanish, French, Italian, Danish, Norwegian, Indonesian, Chinese, Dutch and Japanese are now fully translated, along with Swedish, Russian, Portuguese and Korean
 
 ### Bug Fixes
