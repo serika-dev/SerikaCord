@@ -46,6 +46,7 @@ import {
   type ReportStatus,
 } from '@/lib/safety/messageReports';
 import { MAX_STRIKES, STRIKE_EXPIRY_DAYS, normalizeStrikeCategory } from '@/lib/safety/standing';
+import { isStandingRuleId, normalizeFacts } from '@/lib/safety/accountsStanding';
 
 const T = schema.messageReports;
 type ReportRow = typeof T.$inferSelect;
@@ -581,6 +582,9 @@ export interface ReportActionInput {
   /** 0 = never expires. */
   expiresInDays?: number;
   hours?: number;
+  /** Serika Accounts rule id (unknown → the category's default) and facts (already sanitized). */
+  ruleId?: string;
+  facts?: string;
   /** Also delete the message (strike / restrict / suspend). */
   deleteMessage?: boolean;
   notifyReporters?: boolean;
@@ -662,9 +666,11 @@ export async function actOnReportCase(input: ReportActionInput): Promise<ReportA
     if (moved.length === 0) {
       return { ok: false, status: 409, error: 'These reports are already closed. Reopen them to take another account action.' };
     }
+    const ruleId = isStandingRuleId(input.ruleId) ? input.ruleId : null;
+    const facts = normalizeFacts(input.facts);
     try {
       if (action === 'suspend') {
-        await ts.suspendAccount(target.id, reason);
+        await ts.suspendAccount(target.id, reason, { issuedBy: staffId, source: 'staff', ruleId, facts });
         suspended = true;
       } else if (action === 'strike') {
         const days = input.expiresInDays === 0 ? null : Math.max(1, Math.min(3650, Math.round(input.expiresInDays ?? STRIKE_EXPIRY_DAYS)));
@@ -675,18 +681,20 @@ export async function actOnReportCase(input: ReportActionInput): Promise<ReportA
           source: 'staff',
           issuedBy: staffId,
           expiresInDays: days,
+          ruleId,
+          facts,
         });
         suspended = result.suspended;
         activeStrikes = result.activeStrikes;
         detail.strike = result.strike.id;
         detail.activeStrikes = result.activeStrikes;
         if (!result.suspended) {
-          const { sendSystemDM } = await import('@/lib/services/systemNotify');
-          void sendSystemDM(target.id, `**⚠️ Your account received a strike**\n\n**Reason:** ${reason}\n\nYou can review this and appeal in **User Settings → Account Standing**.`, { kind: 'safety' }).catch(() => {});
+          void ts.notifyStrike(target.id, { reason, ruleId: result.strike.ruleId, facts }, result.activeStrikes).catch(() => {});
         }
       } else {
         const hours = Math.max(1, Math.min(24 * 90, Math.round(input.hours ?? 24)));
-        const row = await ts.addRestriction({ userId: target.id, type: 'chat', reason, hours, source: 'staff', issuedBy: staffId });
+        const row = await ts.addRestriction({ userId: target.id, type: 'chat', reason, hours, source: 'staff', issuedBy: staffId, ruleId, facts });
+        void ts.notifyRestriction(target.id, { reason, until: row.until, ruleId: row.ruleId, facts }).catch(() => {});
         detail.restriction = row.id;
         detail.hours = hours;
       }

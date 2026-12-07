@@ -12,6 +12,7 @@ import { cdnImage, cn } from "@/lib/utils";
 import { MAX_STRIKES, STRIKE_CATEGORIES, STRIKE_EXPIRY_DAYS } from "@/lib/safety/standing";
 import { StandingDisplay } from "../AccountStanding";
 import { sendJson, useJsonQuery } from "../useJsonQuery";
+import { RuleFactsFields } from "./RuleFactsFields";
 import { categoryLabel, formatDate, formatDateTime, plain, useClock, type StandingData, type StandingRestriction, type StandingStrike } from "../standingShared";
 import {
   CopyButton,
@@ -72,6 +73,8 @@ function IssueStrikeForm({ userId, standing, onDone }: { userId: string; standin
   const ids = useId();
   const [category, setCategory] = useState<string>("other");
   const [reason, setReason] = useState("");
+  const [ruleId, setRuleId] = useState("");
+  const [facts, setFacts] = useState("");
   const [expiry, setExpiry] = useState<string>(String(STRIKE_EXPIRY_DAYS));
   const [customDays, setCustomDays] = useState("60");
   const [busy, setBusy] = useState(false);
@@ -94,7 +97,7 @@ function IssueStrikeForm({ userId, standing, onDone }: { userId: string; standin
     try {
       const result = await sendJson<{ activeStrikes: number; suspended: boolean }>(`/api/admin/trust-safety/users/${userId}/strikes`, {
         method: "POST",
-        json: { category, reason: reason.trim(), expiresInDays: expiry === "0" ? 0 : days },
+        json: { category, reason: reason.trim(), expiresInDays: expiry === "0" ? 0 : days, ...(ruleId ? { ruleId } : {}), ...(facts.trim() ? { facts: facts.trim() } : {}) },
       });
       toast.success(
         result.suspended
@@ -102,6 +105,8 @@ function IssueStrikeForm({ userId, standing, onDone }: { userId: string; standin
           : gt("Strike issued ({count} of {max} active)", { count: result.activeStrikes, max: MAX_STRIKES })
       );
       setReason("");
+      setFacts("");
+      setRuleId("");
       onDone();
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : gt("Could not issue the strike"));
@@ -156,6 +161,7 @@ function IssueStrikeForm({ userId, standing, onDone }: { userId: string; standin
           className={textareaClass}
         />
       </div>
+      <RuleFactsFields ruleId={ruleId} onRuleId={setRuleId} facts={facts} onFacts={setFacts} category={category} />
       {willSuspend && (
         <p className="rounded-md bg-red-500/10 px-3 py-2 text-xs font-medium text-red-500">
           {gt("This will be strike {count} of {max} and suspends the account.", { count: nextCount, max: MAX_STRIKES })}
@@ -177,6 +183,8 @@ function RestrictForm({ userId, onDone }: { userId: string; onDone: () => void }
   const [preset, setPreset] = useState<string>("24h");
   const [customHours, setCustomHours] = useState("48");
   const [reason, setReason] = useState("");
+  const [ruleId, setRuleId] = useState("");
+  const [facts, setFacts] = useState("");
   const [busy, setBusy] = useState(false);
   const hours = preset === "custom" ? Math.round(Number(customHours)) : RESTRICTION_PRESETS.find((p) => p.key === preset)?.hours ?? 24;
   const validHours = Number.isFinite(hours) && hours >= 1 && hours <= 24 * 90;
@@ -186,9 +194,14 @@ function RestrictForm({ userId, onDone }: { userId: string; onDone: () => void }
     if (reason.trim().length < 3 || !validHours) return;
     setBusy(true);
     try {
-      await sendJson(`/api/admin/trust-safety/users/${userId}/restrictions`, { method: "POST", json: { hours, reason: reason.trim() } });
+      await sendJson(`/api/admin/trust-safety/users/${userId}/restrictions`, {
+        method: "POST",
+        json: { hours, reason: reason.trim(), ...(ruleId ? { ruleId } : {}), ...(facts.trim() ? { facts: facts.trim() } : {}) },
+      });
       toast.success(gt("Chat restriction added"));
       setReason("");
+      setFacts("");
+      setRuleId("");
       onDone();
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : gt("Could not add the restriction"));
@@ -246,6 +259,7 @@ function RestrictForm({ userId, onDone }: { userId: string; onDone: () => void }
           className={textareaClass}
         />
       </div>
+      <RuleFactsFields ruleId={ruleId} onRuleId={setRuleId} facts={facts} onFacts={setFacts} />
       <p className="text-xs text-[var(--text-muted)]">{gt("The user can't send messages, create threads or post attachments until it ends. Reactions still work.")}</p>
       <div className="flex justify-end">
         <button type="button" onClick={() => void submit()} disabled={busy || reason.trim().length < 3 || !validHours} className={primaryBtn}>
@@ -262,6 +276,8 @@ function SuspensionControls({ profile, onDone }: { profile: ProfileResponse; onD
   const confirm = useConfirm();
   const ids = useId();
   const [reason, setReason] = useState("");
+  const [ruleId, setRuleId] = useState("");
+  const [facts, setFacts] = useState("");
   const [busy, setBusy] = useState(false);
   const { user } = profile;
   const name = plain(user.displayName || user.username);
@@ -276,9 +292,14 @@ function SuspensionControls({ profile, onDone }: { profile: ProfileResponse; onD
     if (!ok) return;
     setBusy(true);
     try {
-      await sendJson(`/api/admin/trust-safety/users/${user.id}/suspend`, { method: "POST", json: { reason: reason.trim() } });
+      await sendJson(`/api/admin/trust-safety/users/${user.id}/suspend`, {
+        method: "POST",
+        json: { reason: reason.trim(), ...(ruleId ? { ruleId } : {}), ...(facts.trim() ? { facts: facts.trim() } : {}) },
+      });
       toast.success(gt("Account suspended"));
       setReason("");
+      setFacts("");
+      setRuleId("");
       onDone();
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : gt("Could not suspend the account"));
@@ -297,8 +318,10 @@ function SuspensionControls({ profile, onDone }: { profile: ProfileResponse; onD
     if (!ok) return;
     setBusy(true);
     try {
-      await sendJson(`/api/admin/trust-safety/users/${user.id}/unsuspend`, { method: "POST" });
-      toast.success(gt("Account restored"));
+      const result = await sendJson<{ stillSuspendedByAccounts?: boolean }>(`/api/admin/trust-safety/users/${user.id}/unsuspend`, { method: "POST" });
+      toast.success(result.stillSuspendedByAccounts
+        ? gt("SerikaCord suspension lifted. The account is still suspended Serika-wide by Serika Accounts.")
+        : gt("Account restored"));
       onDone();
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : gt("Could not restore the account"));
@@ -338,6 +361,7 @@ function SuspensionControls({ profile, onDone }: { profile: ProfileResponse; onD
           className={textareaClass}
         />
       </div>
+      <RuleFactsFields ruleId={ruleId} onRuleId={setRuleId} facts={facts} onFacts={setFacts} />
       <div className="flex justify-end">
         <button type="button" onClick={() => void suspend()} disabled={busy || reason.trim().length < 3} className={dangerBtn}>
           {busy ? <Loader size={14} /> : <Ban className="h-4 w-4" aria-hidden />}

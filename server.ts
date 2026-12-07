@@ -343,6 +343,14 @@ async function main() {
     .then((m) => m.startRetentionPurgeScheduler())
     .catch((err) => console.error('[retention] Scheduler init failed:', err));
 
+  // Serika-wide account standing: retries Trust & Safety reports that didn't
+  // reach Serika Accounts (every 30s, rows claimed with SKIP LOCKED so
+  // instances don't double-send). Off with ACCOUNTS_STANDING_DISABLED=1.
+  // See src/lib/services/accountsStanding.ts.
+  import('@/lib/services/accountsStanding')
+    .then((m) => m.startAccountsStandingOutbox())
+    .catch((err) => console.error('[standing] Outbox init failed:', err));
+
   // YouTube upload / Twitch go-live notifications for servers with the
   // integration on (one instance per pass, Redis lock). Off with
   // INTEGRATION_NOTIFICATIONS_DISABLED=1. See src/lib/integrations/poller.ts.

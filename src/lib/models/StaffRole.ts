@@ -50,7 +50,7 @@ export const StaffRole = {
       const targetIsStaff = !access.isSuperAdmin && await isStaffUserWith(target, () => rolesForUser(targetId, tx));
       const error = staffUnbanError(access, targetIsStaff);
       if (error) throw new StaffMutationError(error);
-      await tx.update(schema.users).set({ isBanned: false, banReason: null, updatedAt: new Date() })
+      await tx.update(schema.users).set({ isBanned: false, banReason: null, banSource: null, updatedAt: new Date() })
         .where(eq(schema.users.id, targetId));
     });
   },

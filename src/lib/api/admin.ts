@@ -172,29 +172,22 @@ export const adminRoutes = new Elysia({ prefix: '/admin' })
       return { error: 'Cannot ban staff members' };
     }
 
-    await User.updateById(targetUser.id, {
-      isBanned: true,
-      banReason: reason || 'No reason provided',
-    });
-
-    // Notify the user, then immediately kill all of their sessions so they're
-    // signed out on every device on their next request. Order matters: DM first
-    // (while their session still resolves for delivery), then revoke.
-    const { notifySuspension } = await import('@/lib/services/systemNotify');
-    const { revokeAllUserSessions } = await import('@/lib/services/auth');
-    await notifySuspension(targetUser.id, reason).catch(() => {});
-    const revoked = await revokeAllUserSessions(targetUser.id).catch(() => 0);
+    // Same path as a Trust & Safety suspension: ban_source 'serikacord', DM
+    // first (while their session still resolves for delivery), then every
+    // session revoked, and reported to Serika Accounts.
+    const { suspendAccount } = await import('@/lib/services/trustSafety');
+    await suspendAccount(targetUser.id, reason || 'No reason provided', { issuedBy: user.id, source: 'staff' });
 
     await logAdminAction(
       user.id,
       'ban_user',
       'user',
       targetUser.id,
-      { username: targetUser.username, sessionsRevoked: revoked },
+      { username: targetUser.username },
       reason
     );
 
-    return { success: true, message: 'User banned', sessionsRevoked: revoked };
+    return { success: true, message: 'User banned' };
   }, {
     params: t.Object({
       userId: t.String(),
@@ -228,6 +221,9 @@ export const adminRoutes = new Elysia({ prefix: '/admin' })
     // Clear the cached (banned) user record so they can authenticate again.
     const { cache } = await import('@/lib/db');
     await cache.del(`user:${targetUser.id}`).catch(() => {});
+    // Lift the reported suspension at Serika Accounts too (non-blocking).
+    const { revokeLatestSuspension, issuerRef } = await import('@/lib/services/accountsStanding');
+    void revokeLatestSuspension(targetUser.id, { reason: 'Lifted by SerikaCord staff', cause: 'staff', revokedBy: issuerRef(user.id) }).catch(() => {});
 
     const { notifyUnsuspension } = await import('@/lib/services/systemNotify');
     await notifyUnsuspension(targetUser.id).catch(() => {});

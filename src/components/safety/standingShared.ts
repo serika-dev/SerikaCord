@@ -22,10 +22,15 @@ export interface StandingStrike {
   category: string;
   reason: string;
   source: string;
+  /** Serika Accounts rule id and the facts (statement of reasons); null on old strikes. */
+  ruleId?: string | null;
+  facts?: string | null;
   createdAt: string;
   expiresAt: string | null;
   active: boolean;
   revoked: boolean;
+  /** Still inside the 6-month appeal window. */
+  appealOpen?: boolean;
   appeal: AppealRef | null;
 }
 
@@ -33,8 +38,11 @@ export interface StandingRestriction {
   id: string;
   type: string;
   reason: string;
+  ruleId?: string | null;
+  facts?: string | null;
   until: string;
   active: boolean;
+  appealOpen?: boolean;
   createdAt: string;
 }
 
@@ -48,10 +56,24 @@ export interface StandingAppeal {
   message: string;
 }
 
+/** The Serika-wide standing Serika Accounts sent (all products). */
+export interface SerikaWideStanding {
+  level: StandingLevel;
+  activeStrikes: number;
+  maxStrikes: number;
+  suspendedGlobal: boolean;
+  standingUrl: string;
+}
+
 export interface StandingData {
   level: StandingLevel;
   banned: boolean;
   banReason: string | null;
+  /** 'accounts': a Serika Accounts suspension, appealed there. */
+  banSource?: "serikacord" | "accounts" | null;
+  banAppealOpen?: boolean;
+  serika?: SerikaWideStanding | null;
+  standingUrl?: string;
   maxStrikes: number;
   activeStrikes: number;
   strikes: StandingStrike[];
@@ -101,6 +123,36 @@ export function categoryLabel(category: string, gt: GT): string {
     case "nsfw": return gt("Sexual content");
     case "other": return gt("Other violation");
     default: return category;
+  }
+}
+
+/** Label of a Serika Accounts rule id (catalogue in src/lib/safety/accountsStanding.ts). */
+export function ruleLabel(ruleId: string | null | undefined, gt: GT): string | null {
+  switch (ruleId) {
+    case "law_csam": return gt("Child sexual abuse material");
+    case "law_ncii": return gt("Non-consensual intimate imagery, including sexual deepfakes");
+    case "law_copyright": return gt("Copyright or related-rights infringement");
+    case "law_terrorism": return gt("Terrorist content");
+    case "law_hate": return gt("Illegal hate speech or incitement to violence");
+    case "law_privacy": return gt("Unlawful publication of personal data (doxxing)");
+    case "law_fraud": return gt("Fraud, scams or phishing");
+    case "law_impersonation": return gt("Unlawful impersonation or identity fraud");
+    case "law_other": return gt("Other illegal content (the law is named in the facts)");
+    case "terms_minors": return gt("Sexual content involving minors or characters presented as minors");
+    case "terms_real_people": return gt("Sexual or deceptive content of a real person without consent");
+    case "terms_impersonation": return gt("Impersonating a person, an organisation or Serika");
+    case "terms_hate_harassment": return gt("Hate, harassment, threats or doxxing");
+    case "terms_self_harm": return gt("Encouraging self-harm, or instructions for seriously dangerous acts");
+    case "terms_spam": return gt("Scams, spam, fake engagement or unapproved advertising");
+    case "terms_labelling": return gt("Missing NSFW label, or a misleading title, avatar or description");
+    case "terms_ai_marks": return gt("Removing AI marks, or passing off AI media as real");
+    case "terms_rights": return gt("Using other people's work, 3D models or voices without permission");
+    case "terms_circumvention": return gt("Getting around age gates, limits, safety systems or a ban");
+    case "terms_referral_abuse": return gt("Referral abuse: self-referrals, fake accounts or misleading promotion");
+    case "terms_unfounded_notices": return gt("Often sending clearly unfounded notices");
+    case "terms_payment_abuse": return gt("Chargebacks, payment fraud or abuse of paid features");
+    case "terms_other": return gt("Other breach of the Terms or Community Guidelines");
+    default: return null;
   }
 }
 

@@ -8,6 +8,7 @@
 
 ### Features
 - **Sign in with Discord, GitHub, AniList or MyAnimeList** — the login page can send you straight to that sign-in on Serika Accounts (AniList and MyAnimeList once linked there).
+- **Serika-wide account standing** — Account Standing now also shows your standing across all Serika products, with a link to your Serika account's standing page. Strikes, restrictions and suspensions show the rule that was broken and what happened.
 
 ### Changes
 - **Staff are managed on serika.moe** — SerikaCord staff and their permissions now come from the Serika staff directory (serika.moe → Admin → Staff). Settings → Staff Roles shows your own roles and permissions with a link there; roles can no longer be created or assigned inside SerikaCord.
@@ -18,6 +19,10 @@
 - Discover on phones shows the server list, title and search again instead of a blank page (CORD-95)
 - The Add, Explore and Download buttons in the phone server list use your accent color instead of always green
 - The status banner on the homepage now only shows when SerikaCord itself is affected, and no longer repeats an old incident title after it was resolved
+- If your whole Serika account is suspended, SerikaCord now shows the suspended screen with a link to appeal instead of signing you out
+- You now get a message when you're restricted from chatting, like you do for strikes
+- Appeals can be filed for 6 months after a decision, as the Terms say
+- Trust & Safety reviewers can approve suspension appeals and restore accounts without extra permissions
 
 ### Performance
 

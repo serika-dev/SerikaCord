@@ -28,6 +28,7 @@ import { Loader } from "@/components/ui/Loader";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { cdnImage, cn } from "@/lib/utils";
 import { STRIKE_CATEGORIES } from "@/lib/safety/standing";
+import { RuleFactsFields } from "./RuleFactsFields";
 import { sendJson, useJsonQuery } from "../useJsonQuery";
 import { LEVEL_STYLE, categoryLabel, levelLabel, plain } from "../standingShared";
 import {
@@ -307,6 +308,8 @@ function ActionsSection({ detail, reportId, onDone }: { detail: ReportCaseDetail
   const [category, setCategory] = useState(c.suggested.strikeCategory);
   const [expiry, setExpiry] = useState(String(c.suggested.strikeExpiryDays));
   const [hours, setHours] = useState<number>(24);
+  const [ruleId, setRuleId] = useState("");
+  const [facts, setFacts] = useState("");
   const [alsoDelete, setAlsoDelete] = useState(c.messageDeleted === false);
   const isOpen = c.openCount > 0;
   const accountName = plain(detail.reportedUser.card?.displayName || detail.reportedUser.card?.username || "") || gt("this account");
@@ -357,6 +360,8 @@ function ActionsSection({ detail, reportId, onDone }: { detail: ReportCaseDetail
       reason: reason.trim(),
       ...(kind === "strike" ? { category, expiresInDays: days } : {}),
       ...(kind === "restrict" ? { hours } : {}),
+      ...(ruleId ? { ruleId } : {}),
+      ...(facts.trim() ? { facts: facts.trim() } : {}),
       deleteMessage: alsoDelete,
       notifyReporters: notify,
     });
@@ -486,6 +491,7 @@ function ActionsSection({ detail, reportId, onDone }: { detail: ReportCaseDetail
                 className={textareaClass}
               />
             </div>
+            <RuleFactsFields ruleId={ruleId} onRuleId={setRuleId} facts={facts} onFacts={setFacts} category={kind === "strike" ? category : undefined} />
             {c.messageDeleted === false && (
               <label className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
                 <input type="checkbox" checked={alsoDelete} onChange={(e) => setAlsoDelete(e.target.checked)} className="accent-[var(--app-accent)]" />

@@ -170,7 +170,17 @@ export function accountsResetPassword(token: string, password: string) {
 // ---------------------------------------------------------------------------
 
 export function accountsInternalVerify(token: string) {
-  return accountsFetch<{ valid?: boolean; user?: AccountsUser }>('/internal/verify', {
+  // On a suspension (checkBan): { valid: false, banned: true, code:
+  // 'ACCOUNT_BANNED' | 'PRODUCT_SUSPENDED', banInfo, standing }. `standing` is
+  // the Serika-wide account standing as SerikaCord should act on it.
+  return accountsFetch<{
+    valid?: boolean;
+    user?: AccountsUser;
+    standing?: unknown;
+    banned?: boolean;
+    code?: string;
+    banInfo?: { reason?: string; expiresAt?: string | null } | null;
+  }>('/internal/verify', {
     method: 'POST',
     internal: true,
     body: JSON.stringify({ token, checkBan: true }),

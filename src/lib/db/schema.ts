@@ -113,6 +113,13 @@ export const users = pgTable('users', {
   premiumTier: text('premium_tier'),
   isBanned: boolean('is_banned').default(false),
   banReason: text('ban_reason'),
+  // Who set is_banned: 'serikacord' (Trust & Safety here), 'accounts' (a Serika
+  // Accounts suspension; only accounts lifts it) or null (legacy). The standing
+  // accounts last sent (webhook / verify) and its version. See
+  // src/lib/services/accountsStanding.ts and drizzle/manual_account_standing.sql.
+  banSource: text('ban_source'),
+  standingCache: jsonb('standing_cache'),
+  standingVersion: integer('standing_version'),
   isStaff: boolean('is_staff').default(false),
   staffRole: text('staff_role'),
   friends: uuid('friends').array().default([]),
@@ -1596,6 +1603,10 @@ export const accountStrikes = pgTable('account_strikes', {
   revokedAt: timestamp('revoked_at'),
   revokedBy: uuid('revoked_by'),
   revokeReason: text('revoke_reason'),
+  // Serika Accounts rule id (catalogue) and the facts shown in the statement
+  // of reasons. Null on strikes from before account standing.
+  ruleId: text('rule_id'),
+  facts: text('facts'),
 }, (t) => ({
   userIdx: index('account_strikes_user_id_idx').on(t.userId),
 }));
@@ -1612,8 +1623,34 @@ export const accountRestrictions = pgTable('account_restrictions', {
   until: timestamp('until').notNull(),
   liftedAt: timestamp('lifted_at'),
   liftedBy: uuid('lifted_by'),
+  ruleId: text('rule_id'),
+  facts: text('facts'),
 }, (t) => ({
   userIdx: index('account_restrictions_user_id_idx').on(t.userId),
+}));
+
+// Reports to Serika Accounts' standing API that are waiting to be sent (or
+// were sent: `report` rows keep the accounts action id, which appeal-status
+// calls need, and the suspension ref an unsuspend revokes). Idempotent on
+// product_ref at accounts. Worker: startAccountsStandingOutbox().
+export const accountStandingOutbox = pgTable('account_standing_outbox', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid('user_id').notNull(),
+  accountsUserId: text('accounts_user_id').notNull(),
+  op: text('op').notNull(), // report | revoke | appeal
+  productRef: text('product_ref').notNull(),
+  payload: jsonb('payload').notNull().default({}),
+  status: text('status').notNull().default('pending'), // pending | sent | failed
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at').notNull().defaultNow(),
+  lastError: text('last_error'),
+  accountsActionId: text('accounts_action_id'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  sentAt: timestamp('sent_at'),
+}, (t) => ({
+  dueIdx: index('account_standing_outbox_due_idx').on(t.status, t.nextAttemptAt),
+  refIdx: index('account_standing_outbox_ref_idx').on(t.productRef),
+  userIdx: index('account_standing_outbox_user_idx').on(t.userId),
 }));
 
 export const safetyIncidents = pgTable('safety_incidents', {

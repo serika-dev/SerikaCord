@@ -8,7 +8,7 @@
 //   PATCH  /admin/trust-safety/message-reports/:id      { status?: open|resolved|dismissed, note?: string|null }
 //   POST   /admin/trust-safety/message-reports/:id/actions
 //          { action: dismiss|resolve|reopen|delete_message|strike|restrict|suspend,
-//            reason?, category?, expiresInDays?, hours?, deleteMessage?, notifyReporters? }
+//            reason?, category?, expiresInDays?, hours?, ruleId?, facts?, deleteMessage?, notifyReporters? }
 //
 // Reports are filed by POST /api/channels/:id/messages/:mid/report (channels.ts).
 // The reporter's identity is only ever returned to staff; the reporter
@@ -189,6 +189,8 @@ export const messageReportRoutes = new Elysia({ prefix: '/admin/trust-safety/mes
       strikeCategory: body.category,
       expiresInDays: body.expiresInDays,
       hours: body.hours,
+      ruleId: body.ruleId,
+      facts: body.facts !== undefined ? sanitizeInput(body.facts) : undefined,
       deleteMessage: body.deleteMessage === true,
       notifyReporters: body.notifyReporters === true,
       canActOnAccount,
@@ -204,6 +206,8 @@ export const messageReportRoutes = new Elysia({ prefix: '/admin/trust-safety/mes
       category: t.Optional(t.String({ maxLength: 30 })),
       expiresInDays: t.Optional(t.Number({ minimum: 0, maximum: 3650 })),
       hours: t.Optional(t.Number({ minimum: 1, maximum: 24 * 90 })),
+      ruleId: t.Optional(t.String({ maxLength: 64 })),
+      facts: t.Optional(t.String({ maxLength: 4000 })),
       deleteMessage: t.Optional(t.Boolean()),
       notifyReporters: t.Optional(t.Boolean()),
     }),

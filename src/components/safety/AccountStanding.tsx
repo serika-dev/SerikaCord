@@ -10,7 +10,9 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Gavel,
+  Globe,
   MessageSquareOff,
   ShieldAlert,
   ShieldCheck,
@@ -22,6 +24,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Loader } from "@/components/ui/Loader";
 import { cdnImage, cn } from "@/lib/utils";
 import { APPEAL_MESSAGE_MAX, APPEAL_MESSAGE_MIN, MAX_STRIKES } from "@/lib/safety/standing";
+import { DEFAULT_STANDING_URL } from "@/lib/safety/accountsStanding";
 import { sendJson, useJsonQuery } from "./useJsonQuery";
 import {
   LEVEL_STYLE,
@@ -32,10 +35,12 @@ import {
   formatRemaining,
   levelLabel,
   plain,
+  ruleLabel,
   useClock,
   type AppealRef,
   type GT,
   type SafetyUserCard,
+  type SerikaWideStanding,
   type StandingData,
   type StandingLevel,
   type StandingRestriction,
@@ -394,6 +399,33 @@ function AppealArea({
 
 // ─── Strikes / restrictions / suspension ─────────────────────────────────────
 
+/** The rule broken and what happened (statement of reasons), when staff gave them. */
+function Grounds({ ruleId, facts }: { ruleId?: string | null; facts?: string | null }) {
+  const gt = useGT();
+  const rule = ruleLabel(ruleId, gt);
+  const text = facts ? plain(facts) : "";
+  if (!rule && !text) return null;
+  return (
+    <dl className="mt-1.5 space-y-0.5 text-xs">
+      {rule && (
+        <div>
+          <dt className="inline font-semibold text-[var(--text-muted)]">{gt("Rule:")} </dt>
+          <dd className="inline text-[var(--text-secondary)]">{rule}</dd>
+        </div>
+      )}
+      {text && (
+        <div>
+          <dt className="inline font-semibold text-[var(--text-muted)]">{gt("What happened:")} </dt>
+          <dd className="inline whitespace-pre-wrap break-words text-[var(--text-secondary)]">{text}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+const linkBtn =
+  "mt-3 inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] px-3 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]";
+
 function SourcePill({ source }: { source: string }) {
   const gt = useGT();
   const automatic = source === "automatic";
@@ -444,6 +476,7 @@ function StrikeCard({
             )}
           </div>
           <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[var(--text-secondary)]">{plain(strike.reason)}</p>
+          <Grounds ruleId={strike.ruleId} facts={strike.facts} />
           <p className="mt-1.5 text-xs text-[var(--text-muted)]">
             {formatDate(strike.createdAt)}
             {" · "}
@@ -458,11 +491,14 @@ function StrikeCard({
           <AppealArea
             variant={variant}
             appeal={strike.appeal}
-            canAppeal={strike.active && !strike.revoked}
+            canAppeal={strike.active && !strike.revoked && strike.appealOpen !== false}
             targetType="strike"
             targetId={strike.id}
             onChanged={onChanged}
           />
+          {variant === "self" && strike.active && !strike.revoked && !strike.appeal && strike.appealOpen === false && (
+            <p className="mt-2 text-xs text-[var(--text-muted)]">{gt("The 6-month window to appeal this has closed.")}</p>
+          )}
         </div>
         {actions && <div className="shrink-0">{actions}</div>}
       </div>
@@ -513,6 +549,7 @@ function RestrictionCard({
             </p>
           )}
           <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[var(--text-secondary)]">{plain(restriction.reason)}</p>
+          <Grounds ruleId={restriction.ruleId} facts={restriction.facts} />
           <p className="mt-1.5 text-xs text-[var(--text-muted)]">
             {gt("Started {date}", { date: formatDate(restriction.createdAt) })}
             {live ? ` · ${gt("Until {date}", { date: new Date(restriction.until).toLocaleString() })}` : ""}
@@ -520,7 +557,7 @@ function RestrictionCard({
           <AppealArea
             variant={variant}
             appeal={appeal}
-            canAppeal={live}
+            canAppeal={live && restriction.appealOpen !== false}
             targetType="restriction"
             targetId={restriction.id}
             onChanged={onChanged}
@@ -535,6 +572,9 @@ function RestrictionCard({
 function SuspensionCard({ standing, variant, onChanged, actions }: { standing: StandingData; variant: Variant; onChanged?: () => void; actions?: ReactNode }) {
   const gt = useGT();
   const headingId = useId();
+  // A Serika Accounts suspension is reviewed (and appealed) there.
+  const atAccounts = standing.banSource === "accounts";
+  const standingUrl = standing.serika?.standingUrl || standing.standingUrl || DEFAULT_STANDING_URL;
   return (
     <section className="rounded-xl border-2 border-red-500/50 bg-red-500/10 p-4 sm:p-5" aria-labelledby={headingId}>
       <div className="flex items-start gap-3">
@@ -549,22 +589,71 @@ function SuspensionCard({ standing, variant, onChanged, actions }: { standing: S
           <p className="whitespace-pre-wrap break-words text-sm text-[var(--text-primary)]">
             {standing.banReason ? plain(standing.banReason) : gt("No reason was given.")}
           </p>
-          {variant === "self" && !standing.banAppeal && (
-            <p className="mt-2 text-sm text-[var(--text-secondary)]">
-              {gt("If you think this was a mistake, tell us. A member of the Trust & Safety team will review your appeal.")}
-            </p>
+          {atAccounts ? (
+            <>
+              <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                {variant === "self"
+                  ? gt("This suspension applies to your whole Serika account. You can read the decision and appeal it on Serika Accounts.")
+                  : gt("Suspended Serika-wide by Serika Accounts. It's reviewed there.")}
+              </p>
+              {variant === "self" && (
+                <a href={standingUrl} target="_blank" rel="noopener noreferrer" className={linkBtn}>
+                  {gt("Appeal on Serika Accounts")}
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                </a>
+              )}
+            </>
+          ) : (
+            <>
+              {variant === "self" && !standing.banAppeal && standing.banAppealOpen !== false && (
+                <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                  {gt("If you think this was a mistake, tell us. A member of the Trust & Safety team will review your appeal.")}
+                </p>
+              )}
+              {variant === "self" && !standing.banAppeal && standing.banAppealOpen === false && (
+                <p className="mt-2 text-xs text-[var(--text-muted)]">{gt("The 6-month window to appeal this has closed.")}</p>
+              )}
+              <AppealArea
+                variant={variant}
+                appeal={standing.banAppeal}
+                canAppeal={standing.banned && standing.banAppealOpen !== false}
+                targetType="ban"
+                onChanged={onChanged}
+                buttonLabel={gt("Appeal suspension")}
+              />
+            </>
           )}
-          <AppealArea
-            variant={variant}
-            appeal={standing.banAppeal}
-            canAppeal={standing.banned}
-            targetType="ban"
-            onChanged={onChanged}
-            buttonLabel={gt("Appeal suspension")}
-          />
         </div>
         {actions && <div className="shrink-0">{actions}</div>}
       </div>
+    </section>
+  );
+}
+
+/** The standing Serika Accounts keeps across every Serika product. */
+function SerikaWideCard({ serika, variant }: { serika: SerikaWideStanding; variant: Variant }) {
+  const gt = useGT();
+  const headingId = useId();
+  const style = LEVEL_STYLE[serika.level] ?? LEVEL_STYLE.all_good;
+  return (
+    <section className={cn(cardClass, "flex flex-wrap items-center gap-3 p-4")} aria-labelledby={headingId}>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--app-accent)]/10 text-[var(--app-accent)]">
+        <Globe className="h-4 w-4" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h3 id={headingId} className="text-sm font-semibold text-[var(--text-primary)]">{gt("Serika-wide standing")}</h3>
+        <p className="text-xs text-[var(--text-secondary)]">
+          <span className={cn("font-semibold", style.text)}>{levelLabel(serika.level, gt)}</span>
+          {" · "}
+          {gt("{count} of {max} active strikes across all Serika products", { count: serika.activeStrikes, max: serika.maxStrikes })}
+        </p>
+      </div>
+      {variant === "self" && (
+        <a href={serika.standingUrl} target="_blank" rel="noopener noreferrer" className={cn(linkBtn, "mt-0")}>
+          {gt("View on Serika Accounts")}
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+        </a>
+      )}
     </section>
   );
 }
@@ -619,6 +708,7 @@ export function StandingDisplay({ user, standing, variant, onChanged, strikeActi
     <div className="space-y-5">
       {standing.banned && <SuspensionCard standing={standing} variant={variant} onChanged={onChanged} />}
       <StandingHero user={user} standing={standing} variant={variant} />
+      {standing.serika && <SerikaWideCard serika={standing.serika} variant={variant} />}
 
       {clean && <GoodStandingEmpty variant={variant} />}
 

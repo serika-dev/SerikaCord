@@ -534,6 +534,42 @@ const rateLimitPlugin = new Elysia({ name: 'rateLimit' })
 
 // Internal service routes (communication from accounts.serika.dev)
 const internalRoutes = new Elysia({ prefix: '/internal' })
+  // Serika Accounts standing webhook (docs: serika-accounts STANDING_API.md).
+  // HMAC over the raw body with SERIKACORD_SERVICE_KEY; older versions are
+  // ignored; an accounts suspension bans locally (ban_source 'accounts').
+  .post('/standing-changed', async ({ request, set }) => {
+    const { productServiceKey, applyAccountsStanding } = await import('@/lib/services/accountsStanding');
+    const key = productServiceKey();
+    if (!key) { set.status = 503; return { error: 'Standing webhooks are not configured' }; }
+    const declared = Number(request.headers.get('content-length') || '0');
+    if (Number.isFinite(declared) && declared > 64 * 1024) { set.status = 413; return { error: 'Payload too large' }; }
+    const raw = await request.text();
+    if (raw.length > 64 * 1024) { set.status = 413; return { error: 'Payload too large' }; }
+    const { verifyStandingSignature } = await import('@/lib/safety/standingSignature');
+    if (!verifyStandingSignature(key, raw, request.headers.get('x-serika-signature'))) {
+      set.status = 401;
+      return { error: 'Invalid signature' };
+    }
+    let payload: { type?: unknown; accountsUserId?: unknown; version?: unknown; standing?: unknown };
+    try { payload = JSON.parse(raw); } catch { set.status = 400; return { error: 'Invalid JSON' }; }
+    if (payload.type !== 'standing.changed') return { ok: true, ignored: 'type' };
+    const { userIdFromAccountsId } = await import('@/lib/social/friendGraphSync');
+    const localId = typeof payload.accountsUserId === 'string' ? userIdFromAccountsId(payload.accountsUserId) : null;
+    if (!localId) { set.status = 400; return { error: 'accountsUserId is required' }; }
+    const standing = payload.standing && typeof payload.standing === 'object'
+      ? { ...(payload.standing as Record<string, unknown>), version: typeof payload.version === 'number' ? payload.version : (payload.standing as Record<string, unknown>).version }
+      : null;
+    try {
+      const result = await applyAccountsStanding(localId, standing);
+      // Unknown here (never used SerikaCord) or stale: acknowledged, nothing to do.
+      if (result === 'invalid') { set.status = 400; return { error: 'Invalid standing' }; }
+      return { ok: true, result };
+    } catch (err) {
+      console.error('[standing] Webhook apply failed:', (err as Error)?.message ?? err);
+      set.status = 500;
+      return { error: 'Could not apply the standing' };
+    }
+  }, { parse: 'none' })
   .post('/sync-user', async ({ headers, body, set }) => {
     if (!isValidServiceKey(headers['x-service-key'])) {
       set.status = 401;
@@ -559,8 +595,9 @@ const internalRoutes = new Elysia({ prefix: '/internal' })
         isPremium: payload.isPremium ?? false,
         discordId: payload.discordId || null,
         discordUsername: payload.discordUsername || null,
-        isBanned: payload.isBanned ?? false,
-        banReason: payload.banInfo?.reason || null,
+        // isBanned / banInfo are applied below (applyLegacyAccountsBan): an
+        // omitted isBanned no longer clears a ban, and accounts only lifts a
+        // ban it set (ban_source 'accounts'), never a SerikaCord one.
         createdAt: payload.joinDate ? new Date(payload.joinDate) : new Date(),
       };
 
@@ -603,6 +640,13 @@ const internalRoutes = new Elysia({ prefix: '/internal' })
           });
           action = 'created';
         }
+      }
+
+      // Accounts isBanned: true = a Serika-wide suspension; false lifts only an
+      // accounts ban. Applied to the row this accounts user maps to.
+      if (typeof payload.isBanned === 'boolean') {
+        const { applyLegacyAccountsBan } = await import('@/lib/services/accountsStanding');
+        await applyLegacyAccountsBan(user?.id ?? userId, payload.isBanned, payload.banInfo?.reason);
       }
 
       // Sync serika.moe connection if present in sync payload
@@ -724,7 +768,11 @@ const internalRoutes = new Elysia({ prefix: '/internal' })
       const userUpdates: Record<string, any> = {};
       if ('isPremium' in updates) userUpdates.isPremium = updates.isPremium;
       if ('isVerified' in updates) userUpdates.isVerified = updates.isVerified;
-      if ('isBanned' in updates) userUpdates.isBanned = updates.isBanned;
+      // isBanned: same rules as /sync-user (accounts only lifts its own bans).
+      if ('isBanned' in updates) {
+        const { applyLegacyAccountsBan } = await import('@/lib/services/accountsStanding');
+        await applyLegacyAccountsBan(user.id, updates.isBanned, updates.banInfo?.reason);
+      }
       if ('avatar' in updates) userUpdates.avatar = updates.avatar;
       if ('banner' in updates) userUpdates.banner = updates.banner;
       
@@ -4717,6 +4765,11 @@ export async function initializeAPI() {
     // be completed.
     const { ensureMemberProfileSchema } = await import('@/lib/services/memberProfileSchema');
     await ensureMemberProfileSchema();
+    // Serika-wide account standing: users.ban_source / standing_cache /
+    // standing_version (named in every user select). Idempotent, skipped when
+    // present; throws when it can't be completed.
+    const { ensureAccountStandingUserSchema } = await import('@/lib/services/accountStandingSchema');
+    await ensureAccountStandingUserSchema();
     // Create + seed the staff-editable `badges` table if this database predates
     // it. Idempotent, runs once per process, never throws (falls back to the
     // built-in badge constants on failure).

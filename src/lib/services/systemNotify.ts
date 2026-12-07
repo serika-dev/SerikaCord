@@ -211,7 +211,8 @@ export async function notifyBadgesUnlocked(
 /** Notify a user that their account was suspended (sent before deauth). */
 export async function notifySuspension(
   userId: string,
-  reason?: string | null
+  reason?: string | null,
+  grounds: { rule?: string | null; facts?: string | null } = {}
 ): Promise<void> {
   const body = [
     '**🚫 Your account has been suspended**',
@@ -219,8 +220,10 @@ export async function notifySuspension(
     'Your access to SerikaCord has been suspended by the moderation team. You have been signed out of all sessions.',
     '',
     `**Reason:** ${reason?.trim() || 'No reason provided'}`,
+    ...(grounds.rule ? [`**Rule:** ${grounds.rule}`] : []),
+    ...(grounds.facts?.trim() ? [`**What happened:** ${grounds.facts.trim()}`] : []),
     '',
-    'You can still sign in to see your **Account Standing** and appeal if you believe this is a mistake.',
+    'You can still sign in to see your **Account Standing** and appeal within 6 months if you believe this is a mistake.',
   ].join('\n');
   await sendSystemDM(userId, body, { kind: 'suspension' });
 }

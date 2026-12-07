@@ -161,7 +161,7 @@ export async function createTokenPair(userId: string, sessionId: string): Promis
 }
 
 // Verify JWT token
-export async function verifyToken(token: string): Promise<{ valid: boolean; payload?: JWTPayload; error?: string; accountsUser?: any; local?: boolean }> {
+export async function verifyToken(token: string): Promise<{ valid: boolean; payload?: JWTPayload; error?: string; accountsUser?: any; local?: boolean; accountsBanned?: boolean }> {
   // First try local verification
   let localError: unknown;
   try {
@@ -234,10 +234,10 @@ async function verifyWithAccounts(
   token: string,
   tokenHash: string,
   localError: unknown,
-): Promise<{ valid: boolean; payload?: JWTPayload; error?: string; accountsUser?: any }> {
+): Promise<{ valid: boolean; payload?: JWTPayload; error?: string; accountsUser?: any; accountsBanned?: boolean }> {
   {
     const redisKey = `tokenverify:${tokenHash}`;
-    const l2 = await cache.get<{ valid: boolean; payload?: JWTPayload; accountsUser?: any }>(redisKey);
+    const l2 = await cache.get<{ valid: boolean; payload?: JWTPayload; accountsUser?: any; accountsBanned?: boolean }>(redisKey);
     if (l2) {
       tokenVerifyCache.set(tokenHash, { result: l2, expiresAt: Date.now() + TOKEN_VERIFY_CACHE_TTL_MS });
       return l2;
@@ -273,6 +273,8 @@ async function verifyWithAccounts(
             username: data.user.username,
           },
           accountsUser: data.user,
+          // Serika-wide standing (applied in authenticateRequest when newer).
+          accountsStanding: data.standing ?? null,
         };
         tokenVerifyCache.set(tokenHash, { result, expiresAt: Date.now() + TOKEN_VERIFY_CACHE_TTL_MS });
         // Share across instances (best-effort; TTL matches the in-memory window).
@@ -280,6 +282,22 @@ async function verifyWithAccounts(
         return result;
       }
       
+      // A Serika Accounts suspension (global, or on SerikaCord). Accounts only
+      // answers this after checking the token's signature and session, so the
+      // user id in the token is the one it refused. A known SerikaCord user is
+      // marked banned (ban_source 'accounts') and gets through to the
+      // allowBanned routes only (Account Standing, appeals) so they see
+      // SuspendedScreen instead of a bare 401.
+      const refusal = data as { code?: string; banned?: boolean; standing?: unknown; banInfo?: { reason?: unknown } | null };
+      if (refusal.banned && (refusal.code === 'ACCOUNT_BANNED' || refusal.code === 'PRODUCT_SUSPENDED')) {
+        const banned = await accountsBannedResult(token, refusal).catch(() => null);
+        if (banned) {
+          tokenVerifyCache.set(tokenHash, { result: banned, expiresAt: Date.now() + TOKEN_VERIFY_CACHE_TTL_MS });
+          void cache.set(redisKey, banned, Math.ceil(TOKEN_VERIFY_CACHE_TTL_MS / 1000));
+          return banned;
+        }
+      }
+
       return { valid: false, error: data.error || 'Token verification failed' };
     } catch (accountsError) {
       console.error('Accounts API verification failed:', accountsError);
@@ -290,6 +308,37 @@ async function verifyWithAccounts(
       return { valid: false, error: 'Invalid token' };
     }
   }
+}
+
+/** The verify result for a token accounts refused as suspended, or null for an unknown user. */
+async function accountsBannedResult(
+  token: string,
+  refusal: { standing?: unknown; banInfo?: { reason?: unknown } | null },
+): Promise<{ valid: true; payload: JWTPayload; accountsBanned: true } | null> {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  let claims: { user?: { id?: unknown; email?: unknown }; userId?: unknown; username?: unknown; iat?: unknown; exp?: unknown };
+  try {
+    claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
+  } catch {
+    return null;
+  }
+  const accountsId = claims?.user?.id || claims?.userId;
+  if (typeof accountsId !== 'string' || !/^[0-9a-f]{24}$/i.test(accountsId)) return null;
+  const { markBannedByAccounts } = await import('@/lib/services/accountsStanding');
+  if (!(await markBannedByAccounts(accountsId, refusal))) return null;
+  const email = typeof claims.user?.email === 'string' ? claims.user.email : undefined;
+  return {
+    valid: true,
+    payload: {
+      iat: Number(claims.iat) || 0,
+      exp: Number(claims.exp) || 0,
+      user: { id: accountsId, email },
+      userId: accountsId,
+      username: typeof claims.username === 'string' ? claims.username : undefined,
+    },
+    accountsBanned: true,
+  };
 }
 
 // Create session
@@ -537,6 +586,11 @@ export async function authenticateRequest(
   if (!verification.valid || !verification.payload) {
     return { user: null, error: verification.error || 'Invalid token' };
   }
+  // Accounts refused this token as suspended (see verifyWithAccounts): it only
+  // ever reaches Account Standing and appeals.
+  if (verification.accountsBanned && !opts.allowBanned) {
+    return { user: null, error: 'Account banned', banned: true };
+  }
 
   // Local tokens carry (sub, sid); accounts.serika.dev tokens are identified
   // by what the accounts service vouched for (user.id / userId).
@@ -652,6 +706,17 @@ export async function authenticateRequest(
     user = dbUser as IUser;
     // Cache for 5 minutes
     await cache.set(cacheKey, user, 300);
+  }
+
+  // Accounts sent a newer Serika-wide standing with the token check: store it
+  // (and mirror an accounts suspension) in the background.
+  const sentStanding = (verification as { accountsStanding?: { version?: unknown } | null }).accountsStanding;
+  if (sentStanding && typeof sentStanding.version === 'number'
+    && sentStanding.version > ((user as { standingVersion?: number | null }).standingVersion ?? -1)) {
+    const localId = user.id;
+    void import('@/lib/services/accountsStanding')
+      .then((m) => m.applyAccountsStanding(localId, sentStanding))
+      .catch(() => {});
   }
 
   // Suspended accounts are refused everywhere except Account Standing /

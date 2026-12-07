@@ -12,11 +12,11 @@
 //   POST   /admin/trust-safety/appeals/:id/decision    { approve, note? }
 //   GET    /admin/trust-safety/users/:userId           standing + incidents of one account
 //   GET    /admin/trust-safety/users                   ?q= search accounts
-//   POST   /admin/trust-safety/users/:userId/strikes   { category, reason, expiresInDays? }
+//   POST   /admin/trust-safety/users/:userId/strikes   { category, reason, expiresInDays?, ruleId?, facts? }
 //   POST   /admin/trust-safety/strikes/:id/revoke      { reason? }
-//   POST   /admin/trust-safety/users/:userId/restrictions { hours, reason }
+//   POST   /admin/trust-safety/users/:userId/restrictions { hours, reason, ruleId?, facts? }
 //   POST   /admin/trust-safety/restrictions/:id/lift
-//   POST   /admin/trust-safety/users/:userId/suspend   { reason }
+//   POST   /admin/trust-safety/users/:userId/suspend   { reason, ruleId?, facts? }
 //   POST   /admin/trust-safety/users/:userId/unsuspend
 //   GET    /admin/trust-safety/hashes                  scam image hash list
 //   POST   /admin/trust-safety/hashes                  { hash, label, maxDistance? }
@@ -30,7 +30,6 @@ import { authenticateRequest } from '@/lib/services/auth';
 import { getStaffAuth } from '@/lib/services/staffAuth';
 import { checkRateLimit, isValidObjectId, rejectInvalidObjectIdParams, sanitizeInput } from '@/lib/security';
 import { AdminLog, User } from '@/lib/models';
-import { StaffRole } from '@/lib/models/StaffRole';
 import { normalizeId } from '@/lib/db/normalizeId';
 import {
   addRestriction,
@@ -44,6 +43,10 @@ import {
   isStaffAccount,
   liftRestriction,
   listAppeals,
+  notifyRestriction,
+  notifyStrike,
+  restoreSuspendedAccount,
+  StaffTargetError,
   listIncidents,
   listScamHashes,
   issueStrike,
@@ -60,6 +63,7 @@ import {
 } from '@/lib/services/trustSafety';
 import { photoDnaConfigured, photoDnaMatch } from '@/lib/services/photoDnaClient';
 import { normalizeAppealMessage, normalizeStrikeCategory, STRIKE_EXPIRY_DAYS } from '@/lib/safety/standing';
+import { isStandingRuleId, normalizeFacts } from '@/lib/safety/accountsStanding';
 import { findClosestHash, normalizeHash, sniffImageType, DEFAULT_MATCH_DISTANCE } from '@/lib/safety/imageHash';
 import { messageReportRoutes } from './messageReports';
 
@@ -79,6 +83,17 @@ const same = (a: string | null | undefined, b: string | null | undefined) => Boo
 function logSafetyAction(adminId: string, action: 'ban_user' | 'unban_user' | 'update_settings', targetId: string, details: Record<string, unknown>, reason?: string | null) {
   void AdminLog.create({ adminId, action, targetType: 'user', targetId, details: { trustSafety: true, ...details }, reason: reason ?? undefined }).catch(() => {});
 }
+
+/** Staff-picked rule (only catalogue ids) and facts, sanitized like the reason. */
+function grounds(body: { ruleId?: string; facts?: string }) {
+  const facts = normalizeFacts(body.facts ? sanitizeInput(body.facts) : null);
+  return { ruleId: isStandingRuleId(body.ruleId) ? body.ruleId : null, facts };
+}
+
+const groundsBody = {
+  ruleId: t.Optional(t.String({ maxLength: 64 })),
+  facts: t.Optional(t.String({ maxLength: 4000 })),
+};
 
 const INCIDENT_STATUSES = new Set(['open', 'actioned', 'reviewed', 'dismissed', 'test', 'reported']);
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -121,7 +136,7 @@ export const trustSafetyRoutes = new Elysia()
     const message = normalizeAppealMessage(body.message);
     if (!message) { set.status = 400; return { error: 'Tell us a bit more (at least 10 characters)' }; }
     const result = await createAppeal(user.id, body.targetType, body.targetId ?? null, sanitizeInput(message));
-    if ('error' in result) { set.status = result.status; return { error: result.error }; }
+    if ('error' in result) { set.status = result.status; return { error: result.error, ...(result.code ? { code: result.code } : {}) }; }
     return { appeal: { id: result.appeal.id, status: result.appeal.status, targetType: result.appeal.targetType, targetId: result.appeal.targetId } };
   }, {
     body: t.Object({
@@ -254,16 +269,16 @@ export const trustSafetyRoutes = new Elysia()
     const reason = sanitizeInput(body.reason).trim();
     if (reason.length < 3) { set.status = 400; return { error: 'Give a reason' }; }
     const days = body.expiresInDays === 0 ? null : Math.max(1, Math.min(3650, Math.round(body.expiresInDays ?? STRIKE_EXPIRY_DAYS)));
-    const result = await issueStrike({ userId: target.id, category: normalizeStrikeCategory(body.category), reason, source: 'staff', issuedBy: auth.user.id, expiresInDays: days });
-    logSafetyAction(auth.user.id, result.suspended ? 'ban_user' : 'update_settings', target.id, { strike: result.strike.id, activeStrikes: result.activeStrikes }, reason);
-    const { sendSystemDM } = await import('@/lib/services/systemNotify');
+    const g = grounds(body);
+    const result = await issueStrike({ userId: target.id, category: normalizeStrikeCategory(body.category), reason, source: 'staff', issuedBy: auth.user.id, expiresInDays: days, ...g });
+    logSafetyAction(auth.user.id, result.suspended ? 'ban_user' : 'update_settings', target.id, { strike: result.strike.id, activeStrikes: result.activeStrikes, ruleId: result.strike.ruleId }, reason);
     if (!result.suspended) {
-      void sendSystemDM(target.id, `**⚠️ Your account received a strike**\n\n**Reason:** ${reason}\n\nYou can review this and appeal in **User Settings → Account Standing**.`, { kind: 'safety' }).catch(() => {});
+      void notifyStrike(target.id, { reason, ruleId: result.strike.ruleId, facts: g.facts }, result.activeStrikes).catch(() => {});
     }
     return result;
   }, {
     params: t.Object({ userId: t.String() }),
-    body: t.Object({ category: t.String({ maxLength: 30 }), reason: t.String({ maxLength: 500 }), expiresInDays: t.Optional(t.Number()) }),
+    body: t.Object({ category: t.String({ maxLength: 30 }), reason: t.String({ maxLength: 500 }), expiresInDays: t.Optional(t.Number()), ...groundsBody }),
   })
   .post('/admin/trust-safety/strikes/:id/revoke', async ({ headers, cookie, params, body, set }) => {
     const auth = await staff(headers, cookie as Cookie);
@@ -283,10 +298,12 @@ export const trustSafetyRoutes = new Elysia()
     if (!(await canActOnStaffTarget(auth.user.id, target.id))) { set.status = 403; return { error: 'Only a super admin can restrict a staff account' }; }
     const reason = sanitizeInput(body.reason).trim();
     if (reason.length < 3) { set.status = 400; return { error: 'Give a reason' }; }
-    const row = await addRestriction({ userId: target.id, type: 'chat', reason, hours: Math.max(1, Math.min(24 * 90, Math.round(body.hours))), source: 'staff', issuedBy: auth.user.id });
-    logSafetyAction(auth.user.id, 'update_settings', target.id, { restriction: row.id, hours: body.hours }, reason);
+    const g = grounds(body);
+    const row = await addRestriction({ userId: target.id, type: 'chat', reason, hours: Math.max(1, Math.min(24 * 90, Math.round(body.hours))), source: 'staff', issuedBy: auth.user.id, ...g });
+    logSafetyAction(auth.user.id, 'update_settings', target.id, { restriction: row.id, hours: body.hours, ruleId: row.ruleId }, reason);
+    void notifyRestriction(target.id, { reason, until: row.until, ruleId: row.ruleId, facts: g.facts }).catch(() => {});
     return { restriction: row };
-  }, { params: t.Object({ userId: t.String() }), body: t.Object({ hours: t.Number(), reason: t.String({ maxLength: 500 }) }) })
+  }, { params: t.Object({ userId: t.String() }), body: t.Object({ hours: t.Number(), reason: t.String({ maxLength: 500 }), ...groundsBody }) })
   .post('/admin/trust-safety/restrictions/:id/lift', async ({ headers, cookie, params, set }) => {
     const auth = await staff(headers, cookie as Cookie);
     if (!auth.user) { set.status = auth.status; return { error: auth.error }; }
@@ -306,25 +323,27 @@ export const trustSafetyRoutes = new Elysia()
       return { error: 'Cannot suspend staff members' };
     }
     const reason = sanitizeInput(body.reason).trim() || 'No reason provided';
-    await suspendAccount(target.id, reason);
-    logSafetyAction(auth.user.id, 'ban_user', target.id, { username: target.username }, reason);
+    const g = grounds(body);
+    await suspendAccount(target.id, reason, { issuedBy: auth.user.id, source: 'staff', ...g });
+    logSafetyAction(auth.user.id, 'ban_user', target.id, { username: target.username, ruleId: g.ruleId }, reason);
     return { success: true };
-  }, { params: t.Object({ userId: t.String() }), body: t.Object({ reason: t.String({ maxLength: 500 }) }) })
+  }, { params: t.Object({ userId: t.String() }), body: t.Object({ reason: t.String({ maxLength: 500 }), ...groundsBody }) })
   .post('/admin/trust-safety/users/:userId/unsuspend', async ({ headers, cookie, params, set }) => {
     const auth = await staff(headers, cookie as Cookie);
     if (!auth.user) { set.status = auth.status; return { error: auth.error }; }
     const target = await User.findById(params.userId);
     if (!target) { set.status = 404; return { error: 'User not found' }; }
+    // safety.review is enough (the T&S path, not StaffRole.unban, which needs
+    // users.moderate); restoring a staff account still needs a super admin.
+    let result;
     try {
-      await StaffRole.unban(auth.user.id, target.id);
+      result = await restoreSuspendedAccount(auth.user.id, target.id);
     } catch (err) {
-      set.status = (err as { status?: number }).status ?? 400;
-      return { error: (err as Error).message || 'Could not restore the account' };
+      if (err instanceof StaffTargetError) { set.status = err.status; return { error: err.message }; }
+      throw err;
     }
-    const { cache } = await import('@/lib/db');
-    await cache.del(`user:${target.id}`).catch(() => {});
-    logSafetyAction(auth.user.id, 'unban_user', target.id, { username: target.username });
-    return { success: true };
+    logSafetyAction(auth.user.id, 'unban_user', target.id, { username: target.username, stillSuspendedByAccounts: result.stillSuspendedByAccounts });
+    return { success: true, stillSuspendedByAccounts: result.stillSuspendedByAccounts };
   }, { params: t.Object({ userId: t.String() }) })
   // ─── Staff: scam image hashes ──────────────────────────────────────────────
   .get('/admin/trust-safety/hashes', async ({ headers, cookie, set }) => {
