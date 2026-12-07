@@ -183,7 +183,8 @@ export function accountsInternalVerify(token: string) {
   }>('/internal/verify', {
     method: 'POST',
     internal: true,
-    body: JSON.stringify({ token, checkBan: true }),
+    // productId: the standing view then includes SerikaCord's own suspensions and restrictions.
+    body: JSON.stringify({ token, checkBan: true, productId: 'serikacord' }),
   });
 }
 
@@ -191,8 +192,8 @@ export function accountsInternalGetUser(identifier: string) {
   // The accounts service /internal/get-user accepts { id }, { email }, or { originalUserId }.
   // Detect which one we're passing: if it contains '@', it's an email; otherwise treat as ID.
   const body = identifier.includes('@')
-    ? { email: identifier.toLowerCase() }
-    : { id: identifier };
+    ? { email: identifier.toLowerCase(), productId: 'serikacord' }
+    : { id: identifier, productId: 'serikacord' };
   return accountsFetch<{ user?: AccountsUser }>('/internal/get-user', {
     method: 'POST',
     internal: true,

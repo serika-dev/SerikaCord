@@ -30,7 +30,7 @@ import {
   accountsBanReason,
   accountsSuspends,
   banChangeFromAccounts,
-  isRetryableStatus,
+  isRetryableResponse,
   legacyBanChange,
   parseStandingView,
   retryDelayMs,
@@ -281,8 +281,8 @@ async function processRow(row: OutboxRow): Promise<void> {
     return;
   }
   // A revoke of something accounts never recorded has nothing to lift.
-  if (row.op === 'revoke' && res.status === 404 && !report) return markFailed(row, 'Nothing to revoke at accounts');
-  if (isRetryableStatus(res.status)) return markRetry(row, errorText(res));
+  if (row.op === 'revoke' && res.status === 404 && res.data.code === 'not_found' && !report) return markFailed(row, 'Nothing to revoke at accounts');
+  if (isRetryableResponse(res.status, res.data.code)) return markRetry(row, errorText(res));
   return markFailed(row, errorText(res));
 }
 

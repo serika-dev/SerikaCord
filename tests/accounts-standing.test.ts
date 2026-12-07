@@ -11,6 +11,7 @@ import {
   banChangeFromAccounts,
   factsForReport,
   isRetryableStatus,
+  isRetryableResponse,
   isStandingRuleId,
   isWithinAppealWindow,
   legacyBanChange,
@@ -198,5 +199,14 @@ describe("standing from accounts", () => {
     expect(retryDelayMs(1)).toBe(30_000);
     expect(retryDelayMs(2)).toBe(60_000);
     expect(retryDelayMs(30)).toBe(6 * 3600_000);
+  });
+
+  test("a key accounts doesn't know yet, or a build without the routes, is retried", () => {
+    expect(isRetryableResponse(401)).toBe(true);
+    expect(isRetryableResponse(404)).toBe(true);
+    expect(isRetryableResponse(404, "user_not_found")).toBe(false);
+    expect(isRetryableResponse(404, "not_found")).toBe(false);
+    expect(isRetryableResponse(400, "invalid_action")).toBe(false);
+    expect(isRetryableResponse(403, "forbidden")).toBe(false);
   });
 });

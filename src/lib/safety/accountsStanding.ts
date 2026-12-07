@@ -239,6 +239,17 @@ export function isRetryableStatus(status: number): boolean {
   return status === 0 || status === 408 || status === 429 || status >= 500;
 }
 
+/**
+ * Whether a failed call to accounts is worth retrying. Besides network and server errors:
+ * 401 (accounts doesn't know our key yet, e.g. SERIKACORD_SERVICE_KEY set before accounts
+ * lists it), and a 404 that isn't accounts saying "no such user/action" (an accounts build
+ * without the standing routes answers a bare 404).
+ */
+export function isRetryableResponse(status: number, code?: unknown): boolean {
+  if (isRetryableStatus(status) || status === 401) return true;
+  return status === 404 && code !== 'user_not_found' && code !== 'not_found';
+}
+
 /** Backoff for the n-th failed attempt (1-based): 30s, 1m, 2m … capped at 6h. */
 export function retryDelayMs(attempt: number): number {
   return Math.min(6 * 3600_000, 30_000 * 2 ** Math.max(0, attempt - 1));
