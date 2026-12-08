@@ -1,6 +1,6 @@
 # SerikaCord — Full Changelog
 
-**298 commits** · Jan 22 – Jul 21, 2026 · v0.0.1 → v2.9.0.
+**298 commits** · Jan 22 – Jul 21, 2026 · v0.0.1 → v2.9.1.
 
 ---
 
@@ -10,8 +10,6 @@
 
 ### Changes
 
-- Two-step verification is asked for right on the sign-in page and in Switch accounts: enter the code from your authenticator app (or a backup code) instead of being sent to Serika Accounts.
-
 ### Bug Fixes
 
 ### Performance
@@ -19,6 +17,16 @@
 ### Security
 
 ### Removed
+
+---
+
+## v2.9.1 — 2026-12-08
+
+**Tag:** `v2.9.1` · **Commit:** `38b370cb`
+
+### Changes
+
+- Two-step verification is asked for right on the sign-in page and in Switch accounts: enter the code from your authenticator app (or a backup code) instead of being sent to Serika Accounts.
 
 ---
 
