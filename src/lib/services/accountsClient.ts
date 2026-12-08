@@ -105,10 +105,10 @@ export function accountsRegister(body: {
 }
 
 export function accountsLogin(
-  body: { email: string; password: string },
+  body: { email: string; password: string; twoFactorCode?: string },
   client?: { userAgent?: string; ip?: string }
 ) {
-  // `code` on refusals, e.g. PASSKEY_REQUIRED / TWO_FACTOR_REQUIRED (403).
+  // `code` on refusals, e.g. PASSKEY_REQUIRED / TWO_FACTOR_REQUIRED (403), TWO_FACTOR_INVALID (400).
   return accountsFetch<{ token?: string; refreshToken?: string; user?: AccountsUser; code?: string }>(
     '/api/auth/login',
     {

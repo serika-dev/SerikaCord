@@ -680,6 +680,9 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
   // Login - proxies to accounts.serika.dev
   .post('/login', async ({ body, set, headers, cookie, request }) => {
     const { email, password } = body;
+    // The second step of a two-factor sign-in: the same email and password again,
+    // with the authenticator (or backup) code. Serika Accounts checks it.
+    const twoFactorCode = body.twoFactorCode?.replace(/\s+/g, '') || undefined;
 
     const clientIp = getClientIP(request);
     const limited = await authRateLimit(set, [
@@ -690,7 +693,7 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
 
     try {
       const { ok, status, data } = await accountsLogin(
-        { email, password },
+        twoFactorCode ? { email, password, twoFactorCode } : { email, password },
         {
           userAgent: headers['user-agent'],
           // Our own resolved client IP, never the raw (spoofable) header chain.
@@ -700,8 +703,9 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
 
       if (!ok) {
         set.status = status;
-        // Pass the accounts code through (e.g. 403 PASSKEY_REQUIRED, which the
-        // login page answers with "Sign in with passkey").
+        // Pass the accounts code through: 403 TWO_FACTOR_REQUIRED / 400
+        // TWO_FACTOR_INVALID (the login page asks for the code), 403
+        // PASSKEY_REQUIRED (it offers "Sign in with passkey").
         const code = passThroughLoginCode(data.code);
         const message = data.error || 'Authentication failed';
         return code ? { error: message, message, code } : { error: message };
@@ -725,6 +729,7 @@ export const authRoutes = new Elysia({ prefix: '/auth' })
     body: t.Object({
       email: t.String({ format: 'email' }),
       password: t.String(),
+      twoFactorCode: t.Optional(t.String({ maxLength: 32 })),
     }),
   })
 

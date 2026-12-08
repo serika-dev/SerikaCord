@@ -12953,5 +12953,13 @@
   "7741619a9a822ff6": "Terms and Community Guidelines",
   "20107958b950f697": "What happened (shown to the user)",
   "f46d7af1c94d9f03": "The facts behind this decision, e.g. which messages and when. Optional; the reason is used if empty.",
-  "f2c611802a5db396": "SerikaCord suspension lifted. The account is still suspended Serika-wide by Serika Accounts."
+  "f2c611802a5db396": "SerikaCord suspension lifted. The account is still suspended Serika-wide by Serika Accounts.",
+  "36431fecc988040d": "Enter the code from your authenticator app.",
+  "3bf46a88c8d8a036": "That code didn't work. Enter a new code from your authenticator app, or one of your backup codes.",
+  "80ffbef79bb66fba": "Verification code",
+  "c6b070ff5b2be643": "Verify and sign in",
+  "5ea5603b55acddc2": "Two-step verification",
+  "7ce1c3f68688c928": "Enter the 6-digit code from your authenticator app, or one of your backup codes.",
+  "83eabdcac6bbc703": "Two-step verification",
+  "000e096a35691f93": "Enter the 6-digit code from your authenticator app, or one of your backup codes."
 }

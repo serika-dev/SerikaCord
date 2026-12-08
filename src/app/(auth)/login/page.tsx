@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, KeyRound, ShieldCheck } from "lucide-react";
 import { T, useGT } from "gt-next";
 import { useAuth } from "@/contexts/AuthContext";
 import { Loader } from "@/components/ui/Loader";
@@ -15,9 +15,11 @@ import { safeRedirect } from "@/lib/safeRedirect";
 import { clearMessageCache } from "@/lib/chat/messageCache";
 import {
   handoffReasonForLoginCode,
+  normalizeTwoFactorInput,
   parseHandoffError,
   passkeyStartHref,
   type HandoffErrorCode,
+  twoFactorStepForLoginCode,
   type LoginHandoffReason,
 } from "@/lib/accountsHandoff";
 
@@ -39,13 +41,6 @@ function handoffErrorMessage(code: HandoffErrorCode, gt: GTFunc): string {
     default:
       return gt("Passkey sign-in failed. Please try again.");
   }
-}
-
-/** Message for a password login that needs the Serika Accounts sign-in. */
-function loginHandoffMessage(reason: LoginHandoffReason, gt: GTFunc): string {
-  return reason === "passkey"
-    ? gt("This account requires a passkey to sign in.")
-    : gt("This account uses two-factor authentication. Continue on Serika Accounts to sign in.");
 }
 
 /**
@@ -100,9 +95,13 @@ function LoginForm() {
   const signedIn = searchParams.get("signed_in") === "1";
   const passkeyHref = passkeyStartHref(redirectTo);
   const [passkeyPending, setPasskeyPending] = useState(false);
-  // A password login that Serika Accounts refused with PASSKEY_REQUIRED /
-  // TWO_FACTOR_REQUIRED: offer its sign-in instead of a generic error.
+  // A password login that Serika Accounts refused with PASSKEY_REQUIRED:
+  // offer its sign-in instead of a generic error.
   const [loginHandoff, setLoginHandoff] = useState<LoginHandoffReason | null>(null);
+  // The password was right and the account has two-factor on: ask for the
+  // code here, then send the email and password again with it.
+  const [twoFactor, setTwoFactor] = useState(false);
+  const [twoFactorCode, setTwoFactorCode] = useState("");
   // QR login is the default on desktop (scan with your phone). On mobile there's
   // no second device to scan with, so we go straight to the password form and
   // don't offer QR at all.
@@ -158,20 +157,42 @@ function LoginForm() {
     setError("");
     setLoginHandoff(null);
 
+    const code = twoFactor ? normalizeTwoFactorInput(twoFactorCode) : "";
+    if (twoFactor && !code) {
+      setError(gt("Enter the code from your authenticator app."));
+      setIsLoading(false);
+      return;
+    }
+
     try {
       // Use AuthContext.login() which calls refresh() internally,
       // ensuring the user state is updated before we navigate.
-      await login(formData.email, formData.password);
+      await login(formData.email, formData.password, code || undefined);
       router.replace(redirectTo);
     } catch (err) {
-      const reason = handoffReasonForLoginCode((err as { code?: unknown } | null)?.code);
-      if (reason) {
+      const errCode = (err as { code?: unknown } | null)?.code;
+      const step = twoFactorStepForLoginCode(errCode);
+      const reason = handoffReasonForLoginCode(errCode);
+      if (step === "required") {
+        setTwoFactor(true);
+        setTwoFactorCode("");
+      } else if (step === "invalid") {
+        setTwoFactor(true);
+        setTwoFactorCode("");
+        setError(gt("That code didn't work. Enter a new code from your authenticator app, or one of your backup codes."));
+      } else if (reason) {
         setLoginHandoff(reason);
       } else {
         setError(err instanceof Error ? err.message : gt("Something went wrong"));
       }
       setIsLoading(false);
     }
+  };
+
+  const leaveTwoFactor = () => {
+    setTwoFactor(false);
+    setTwoFactorCode("");
+    setError("");
   };
 
   if (signedIn) {
@@ -215,6 +236,50 @@ function LoginForm() {
             </div>
           )}
 
+          {twoFactor ? (
+            /* ── Two-step verification (same form, same email + password) ── */
+            <div className="space-y-4">
+              <div className="flex items-start gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
+                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--app-accent)]" aria-hidden />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white">
+                    <T>Two-step verification</T>
+                  </p>
+                  <p className="mt-0.5 text-sm text-[#a1a1aa]">
+                    <T>Enter the 6-digit code from your authenticator app, or one of your backup codes.</T>
+                  </p>
+                  <p className="mt-1 truncate text-xs text-white/40">{formData.email}</p>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="login-2fa-code" className="text-sm font-medium text-[#888888]">
+                  {gt("Verification code")}
+                </Label>
+                <Input
+                  id="login-2fa-code"
+                  required
+                  autoFocus
+                  autoComplete="one-time-code"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  maxLength={32}
+                  value={twoFactorCode}
+                  onChange={(e) => setTwoFactorCode(e.target.value)}
+                  className="h-12 bg-[#111111] border-white/[0.08] text-center font-mono text-lg tracking-[0.3em] text-white placeholder:text-[#555555] placeholder:tracking-[0.3em] rounded-xl focus:border-[#8B5CF6]/60 focus:ring-1 focus:ring-[#8B5CF6]/40 focus-visible:ring-[#8B5CF6]/40 transition-colors"
+                  placeholder="123456"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={leaveTwoFactor}
+                className="inline-flex items-center gap-1.5 text-xs text-[#888888] hover:text-white transition-colors"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+                <T>Back</T>
+              </button>
+            </div>
+          ) : (
+          <>
           {/* Email Field */}
           <div className="space-y-2">
             <Label className="text-sm font-medium text-[#888888]">
@@ -262,20 +327,22 @@ function LoginForm() {
               </button>
             </div>
           </div>
+          </>
+          )}
 
-          {/* Accounts that need a passkey / 2FA: sign in on Serika Accounts */}
-          {loginHandoff && (
+          {/* Accounts that need a passkey: sign in on Serika Accounts */}
+          {loginHandoff && !twoFactor && (
             <div
               role="alert"
               className="space-y-3 rounded-xl border border-[var(--app-accent)]/40 bg-[var(--app-accent)]/10 p-4"
             >
-              <p className="text-sm text-white">{loginHandoffMessage(loginHandoff, gt)}</p>
+              <p className="text-sm text-white">{gt("This account requires a passkey to sign in.")}</p>
               <PasskeyButton
-                href={loginHandoff === "passkey" ? passkeyHref : passkeyStartHref(redirectTo, { passkey: false })}
+                href={passkeyHref}
                 pending={passkeyPending}
                 onStart={startPasskey}
                 prominent
-                label={loginHandoff === "passkey" ? gt("Sign in with passkey") : gt("Continue on Serika Accounts")}
+                label={gt("Sign in with passkey")}
               />
             </div>
           )}
@@ -286,10 +353,10 @@ function LoginForm() {
             disabled={isLoading}
             className="w-full h-11 bg-[#8B5CF6] hover:bg-[#7C3AED] text-white font-semibold rounded-xl transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50 shadow-[0_0_20px_rgba(139,92,246,0.25)]"
           >
-            {isLoading ? <Loader size={16} /> : gt("Sign in")}
+            {isLoading ? <Loader size={16} /> : twoFactor ? gt("Verify and sign in") : gt("Sign in")}
           </Button>
 
-          {!loginHandoff && (
+          {!loginHandoff && !twoFactor && (
             <>
               <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-white/40" aria-hidden>
                 <span className="h-px flex-1 bg-white/[0.08]" />
@@ -308,6 +375,7 @@ function LoginForm() {
               onClick={() => {
                 setError("");
                 setLoginHandoff(null);
+                leaveTwoFactor();
                 setUsePassword(false);
               }}
               className="block w-full text-sm text-center text-[#888888] hover:text-white transition-colors pt-1"

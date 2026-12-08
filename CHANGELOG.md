@@ -10,6 +10,8 @@
 
 ### Changes
 
+- Two-step verification is asked for right on the sign-in page and in Switch accounts: enter the code from your authenticator app (or a backup code) instead of being sent to Serika Accounts.
+
 ### Bug Fixes
 
 ### Performance

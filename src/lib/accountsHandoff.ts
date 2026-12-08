@@ -55,8 +55,7 @@ export function sanitizeNextPath(value: unknown): string {
 
 /**
  * Same-origin URL that starts the hand-off. `passkey: false` opens the
- * Serika Accounts sign-in page without starting the passkey prompt (used for
- * accounts that need a two-factor code).
+ * Serika Accounts sign-in page without starting the passkey prompt.
  */
 /** Sign-ins Serika Accounts can go straight to (AniList / MyAnimeList once linked there). */
 export const HANDOFF_PROVIDERS = ["discord", "github", "anilist", "myanimelist"] as const;
@@ -85,11 +84,28 @@ export function loginReturnPath(next: string, extra: Record<string, string>): st
 
 /**
  * Login error codes from POST /api/auth/login that call for the Serika
- * Accounts sign-in instead of a generic error.
+ * Accounts sign-in instead of a generic error (a passkey only works there).
  */
-export type LoginHandoffReason = "passkey" | "two_factor";
+export type LoginHandoffReason = "passkey";
 export function handoffReasonForLoginCode(code: unknown): LoginHandoffReason | null {
   if (code === "PASSKEY_REQUIRED") return "passkey";
-  if (code === "TWO_FACTOR_REQUIRED") return "two_factor";
   return null;
+}
+
+/**
+ * Two-factor answers from POST /api/auth/login. Both are asked for right on
+ * the sign-in form: `required` (the password was right, now the code) and
+ * `invalid` (that code didn't match). The form then sends the email and
+ * password again with `twoFactorCode`.
+ */
+export type TwoFactorStep = "required" | "invalid";
+export function twoFactorStepForLoginCode(code: unknown): TwoFactorStep | null {
+  if (code === "TWO_FACTOR_REQUIRED") return "required";
+  if (code === "TWO_FACTOR_INVALID") return "invalid";
+  return null;
+}
+
+/** An authenticator code (6 digits) or a backup code (`XXXX-XXXX`), as typed. */
+export function normalizeTwoFactorInput(value: string): string {
+  return value.replace(/\s+/g, "").slice(0, 32);
 }

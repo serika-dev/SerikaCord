@@ -12953,5 +12953,13 @@
   "7741619a9a822ff6": "Villkor och gemenskapens riktlinjer",
   "20107958b950f697": "Vad som hände (visas för användaren)",
   "f46d7af1c94d9f03": "Fakta bakom beslutet, t.ex. vilka meddelanden och när. Valfritt; anledningen används om fältet är tomt.",
-  "f2c611802a5db396": "SerikaCord-avstängningen har hävts. Kontot är fortfarande avstängt i hela Serika av Serika Accounts."
+  "f2c611802a5db396": "SerikaCord-avstängningen har hävts. Kontot är fortfarande avstängt i hela Serika av Serika Accounts.",
+  "36431fecc988040d": "Ange koden från din autentiseringsapp.",
+  "3bf46a88c8d8a036": "Koden fungerade inte. Ange en ny kod från din autentiseringsapp eller en av dina reservkoder.",
+  "80ffbef79bb66fba": "Verifieringskod",
+  "c6b070ff5b2be643": "Verifiera och logga in",
+  "5ea5603b55acddc2": "Tvåstegsverifiering",
+  "7ce1c3f68688c928": "Ange den 6-siffriga koden från din autentiseringsapp eller en av dina reservkoder.",
+  "83eabdcac6bbc703": "Tvåstegsverifiering",
+  "000e096a35691f93": "Ange den 6-siffriga koden från din autentiseringsapp eller en av dina reservkoder."
 }

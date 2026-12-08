@@ -65,7 +65,8 @@ interface AuthContextType {
    * account_banned). `user` stays null; the app shell shows SuspendedScreen.
    */
   suspended: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  /** `twoFactorCode`: the second step, after a TWO_FACTOR_REQUIRED refusal. */
+  login: (email: string, password: string, twoFactorCode?: string) => Promise<void>;
   register: (data: { email: string; username: string; password: string; displayName?: string }) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -271,16 +272,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refresh();
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, twoFactorCode?: string) => {
     const response = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(twoFactorCode ? { email, password, twoFactorCode } : { email, password }),
     });
 
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      // Keep the server's code (e.g. PASSKEY_REQUIRED) for the login page.
+      // Keep the server's code (TWO_FACTOR_REQUIRED, PASSKEY_REQUIRED…) for the login page.
       throw Object.assign(new Error(data.error || "Failed to login"), {
         code: typeof data.code === "string" ? data.code : undefined,
       });

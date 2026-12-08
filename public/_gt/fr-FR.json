@@ -12953,5 +12953,13 @@
   "7741619a9a822ff6": "Conditions et Règles de la communauté",
   "20107958b950f697": "Ce qui s'est passé (visible par l'utilisateur)",
   "f46d7af1c94d9f03": "Les faits à l'origine de cette décision, p. ex. quels messages et quand. Facultatif ; la raison est utilisée si ce champ est vide.",
-  "f2c611802a5db396": "Suspension SerikaCord levée. Le compte reste suspendu sur tout Serika par Serika Accounts."
+  "f2c611802a5db396": "Suspension SerikaCord levée. Le compte reste suspendu sur tout Serika par Serika Accounts.",
+  "36431fecc988040d": "Saisissez le code de votre application d’authentification.",
+  "3bf46a88c8d8a036": "Ce code n’a pas fonctionné. Saisissez un nouveau code de votre application d’authentification ou l’un de vos codes de secours.",
+  "80ffbef79bb66fba": "Code de vérification",
+  "c6b070ff5b2be643": "Vérifier et se connecter",
+  "5ea5603b55acddc2": "Validation en deux étapes",
+  "7ce1c3f68688c928": "Saisissez le code à 6 chiffres de votre application d’authentification ou l’un de vos codes de secours.",
+  "83eabdcac6bbc703": "Validation en deux étapes",
+  "000e096a35691f93": "Saisissez le code à 6 chiffres de votre application d’authentification ou l’un de vos codes de secours."
 }

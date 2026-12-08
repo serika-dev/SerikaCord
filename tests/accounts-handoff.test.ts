@@ -4,6 +4,8 @@ import {
   ACCOUNTS_SECURITY_URL,
   DEFAULT_NEXT_PATH,
   handoffReasonForLoginCode,
+  normalizeTwoFactorInput,
+  twoFactorStepForLoginCode,
   loginReturnPath,
   parseHandoffError,
   passkeyStartHref,
@@ -253,13 +255,25 @@ describe("error codes", () => {
 
   test("password login codes", () => {
     expect(handoffReasonForLoginCode("PASSKEY_REQUIRED")).toBe("passkey");
-    expect(handoffReasonForLoginCode("TWO_FACTOR_REQUIRED")).toBe("two_factor");
+    // Two-factor is asked for on the form itself, not on Serika Accounts.
+    expect(handoffReasonForLoginCode("TWO_FACTOR_REQUIRED")).toBeNull();
     expect(handoffReasonForLoginCode("EMAIL_NOT_VERIFIED")).toBeNull();
     expect(handoffReasonForLoginCode(undefined)).toBeNull();
     expect(passThroughLoginCode("PASSKEY_REQUIRED")).toBe("PASSKEY_REQUIRED");
     expect(passThroughLoginCode("<b>")).toBeUndefined();
     expect(passThroughLoginCode("lowercase")).toBeUndefined();
     expect(passThroughLoginCode(5)).toBeUndefined();
+  });
+
+  test("two-factor codes are asked for on the sign-in form", () => {
+    expect(twoFactorStepForLoginCode("TWO_FACTOR_REQUIRED")).toBe("required");
+    expect(twoFactorStepForLoginCode("TWO_FACTOR_INVALID")).toBe("invalid");
+    expect(twoFactorStepForLoginCode("PASSKEY_REQUIRED")).toBeNull();
+    expect(twoFactorStepForLoginCode(undefined)).toBeNull();
+    expect(passThroughLoginCode("TWO_FACTOR_INVALID")).toBe("TWO_FACTOR_INVALID");
+    expect(normalizeTwoFactorInput(" 123 456 ")).toBe("123456");
+    expect(normalizeTwoFactorInput("abcd-1234")).toBe("abcd-1234");
+    expect(normalizeTwoFactorInput("9".repeat(64))).toHaveLength(32);
   });
 
   test("passkeys are managed on the accounts security page", () => {

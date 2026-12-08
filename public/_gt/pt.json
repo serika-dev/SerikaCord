@@ -12953,5 +12953,13 @@
   "7741619a9a822ff6": "Termos e Diretrizes da comunidade",
   "20107958b950f697": "O que aconteceu (mostrado ao usuário)",
   "f46d7af1c94d9f03": "Os fatos por trás desta decisão, por exemplo, quais mensagens e quando. Opcional; o motivo é usado se ficar vazio.",
-  "f2c611802a5db396": "Suspensão do SerikaCord removida. A conta continua suspensa em toda a Serika pelo Serika Accounts."
+  "f2c611802a5db396": "Suspensão do SerikaCord removida. A conta continua suspensa em toda a Serika pelo Serika Accounts.",
+  "36431fecc988040d": "Digite o código do seu app autenticador.",
+  "3bf46a88c8d8a036": "Esse código não funcionou. Digite um novo código do seu app autenticador ou um dos seus códigos de backup.",
+  "80ffbef79bb66fba": "Código de verificação",
+  "c6b070ff5b2be643": "Verificar e entrar",
+  "5ea5603b55acddc2": "Verificação em duas etapas",
+  "7ce1c3f68688c928": "Digite o código de 6 dígitos do seu app autenticador ou um dos seus códigos de backup.",
+  "83eabdcac6bbc703": "Verificação em duas etapas",
+  "000e096a35691f93": "Digite o código de 6 dígitos do seu app autenticador ou um dos seus códigos de backup."
 }

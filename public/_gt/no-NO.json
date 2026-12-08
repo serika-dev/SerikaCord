@@ -12953,5 +12953,13 @@
   "7741619a9a822ff6": "Vilkår og retningslinjer for fellesskapet",
   "20107958b950f697": "Hva som skjedde (vises for brukeren)",
   "f46d7af1c94d9f03": "Fakta bak denne avgjørelsen, f.eks. hvilke meldinger og når. Valgfritt; grunnen brukes hvis feltet er tomt.",
-  "f2c611802a5db396": "SerikaCord-suspensjonen er opphevet. Kontoen er fortsatt suspendert i hele Serika av Serika Accounts."
+  "f2c611802a5db396": "SerikaCord-suspensjonen er opphevet. Kontoen er fortsatt suspendert i hele Serika av Serika Accounts.",
+  "36431fecc988040d": "Skriv inn koden fra autentiseringsappen din.",
+  "3bf46a88c8d8a036": "Koden fungerte ikke. Skriv inn en ny kode fra autentiseringsappen din, eller en av reservekodene dine.",
+  "80ffbef79bb66fba": "Bekreftelseskode",
+  "c6b070ff5b2be643": "Bekreft og logg inn",
+  "5ea5603b55acddc2": "Totrinnsbekreftelse",
+  "7ce1c3f68688c928": "Skriv inn den 6-sifrede koden fra autentiseringsappen din, eller en av reservekodene dine.",
+  "83eabdcac6bbc703": "Totrinnsbekreftelse",
+  "000e096a35691f93": "Skriv inn den 6-sifrede koden fra autentiseringsappen din, eller en av reservekodene dine."
 }

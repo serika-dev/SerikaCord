@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { X, Plus, Check, ChevronLeft, LogOut } from "lucide-react";
+import { X, Plus, Check, ChevronLeft, LogOut, ShieldCheck } from "lucide-react";
+import { normalizeTwoFactorInput, twoFactorStepForLoginCode } from "@/lib/accountsHandoff";
 import { useGT } from "gt-next";
 import { cn, cdnImage } from "@/lib/utils";
 import {
@@ -41,6 +42,9 @@ export function SwitchAccountsDialog({
   const [selectedAccount, setSelectedAccount] = useState<SavedAccountSummary | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // Two-step verification: the password was right, now the authenticator code.
+  const [twoFactor, setTwoFactor] = useState(false);
+  const [twoFactorCode, setTwoFactorCode] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
@@ -55,6 +59,8 @@ export function SwitchAccountsDialog({
       setSelectedAccount(null);
       setError("");
       setPassword("");
+      setTwoFactor(false);
+      setTwoFactorCode("");
       return () => {
         cancelled = true;
       };
@@ -110,6 +116,11 @@ export function SwitchAccountsDialog({
       setError(gt("Please enter your password"));
       return;
     }
+    const code = twoFactor ? normalizeTwoFactorInput(twoFactorCode) : "";
+    if (twoFactor && !code) {
+      setError(gt("Enter the code from your authenticator app."));
+      return;
+    }
 
     setIsLoading(true);
     setError("");
@@ -119,7 +130,7 @@ export function SwitchAccountsDialog({
       // first stops the old account's pushes and encrypted-preview key.
       await unregisterPush().catch(() => {});
       try {
-        await login(email.trim(), password.trim());
+        await login(email.trim(), password.trim(), code || undefined);
       } catch (err) {
         void registerForPush();
         throw err;
@@ -131,7 +142,14 @@ export function SwitchAccountsDialog({
       // Full reload to refresh all context (servers, DMs, etc.)
       window.location.reload();
     } catch (err: unknown) {
-      setError((err instanceof Error && err.message) || gt("Failed to login"));
+      const step = twoFactorStepForLoginCode((err as { code?: unknown } | null)?.code);
+      if (step) {
+        setTwoFactor(true);
+        setTwoFactorCode("");
+        setError(step === "invalid" ? gt("That code didn't work. Enter a new code from your authenticator app, or one of your backup codes.") : "");
+      } else {
+        setError((err instanceof Error && err.message) || gt("Failed to login"));
+      }
     } finally {
       setIsLoading(false);
     }
@@ -180,6 +198,8 @@ export function SwitchAccountsDialog({
                   setMode("list");
                   setSelectedAccount(null);
                   setError("");
+                  setTwoFactor(false);
+                  setTwoFactorCode("");
                 }}
                 className="p-1 rounded hover:bg-[var(--bg-hover)] transition-colors"
               >
@@ -270,6 +290,8 @@ export function SwitchAccountsDialog({
                   setSelectedAccount(null);
                   setEmail("");
                   setPassword("");
+                  setTwoFactor(false);
+                  setTwoFactorCode("");
                   setError("");
                 }}
                 className="w-full flex items-center gap-3 p-3 rounded-lg hover:bg-[var(--bg-hover)] transition-colors text-left"
@@ -312,6 +334,38 @@ export function SwitchAccountsDialog({
                 </div>
               )}
 
+              {twoFactor ? (
+                <div className="space-y-3">
+                  <div className="flex items-start gap-2.5 rounded-lg bg-[#1e1f22] p-3">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--app-accent)]" aria-hidden />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[var(--text-primary)]">{gt("Two-step verification")}</div>
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        {gt("Enter the 6-digit code from your authenticator app, or one of your backup codes.")}
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="switch-2fa-code" className="block text-xs font-bold uppercase text-[var(--text-secondary)] mb-1.5">{gt("Verification code")}</label>
+                    <input
+                      id="switch-2fa-code"
+                      value={twoFactorCode}
+                      onChange={(e) => setTwoFactorCode(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleLogin();
+                      }}
+                      autoComplete="one-time-code"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      maxLength={32}
+                      className="w-full px-3 py-2 rounded bg-[var(--app-surface-alt)] text-center font-mono text-base tracking-[0.3em] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border border-[var(--border-strong)] focus:outline-none focus:border-[var(--app-accent)] transition-colors"
+                      placeholder="123456"
+                      autoFocus
+                    />
+                  </div>
+                </div>
+              ) : (
+              <>
               {!selectedAccount && (
                 <div>
                   <label className="block text-xs font-bold uppercase text-[var(--text-secondary)] mb-1.5">{gt("Email")}</label>
@@ -340,6 +394,8 @@ export function SwitchAccountsDialog({
                   autoFocus={!!selectedAccount}
                 />
               </div>
+              </>
+              )}
 
               {error && (
                 <div className="text-sm text-red-400 bg-red-500/10 rounded p-2">{error}</div>
@@ -347,15 +403,15 @@ export function SwitchAccountsDialog({
 
               <button
                 onClick={() => void handleLogin()}
-                disabled={isLoading || !password.trim()}
+                disabled={isLoading || !password.trim() || (twoFactor && !twoFactorCode.trim())}
                 className={cn(
                   "w-full py-2.5 rounded-lg font-medium text-sm transition-all",
-                  isLoading || !password.trim()
+                  isLoading || !password.trim() || (twoFactor && !twoFactorCode.trim())
                     ? "bg-[#1e1f22] text-[var(--text-muted)] cursor-not-allowed"
                     : "bg-[var(--app-accent)] text-[var(--text-on-accent)] hover:brightness-110"
                 )}
               >
-                {isLoading ? gt("Logging in...") : gt("Login")}
+                {isLoading ? gt("Logging in...") : twoFactor ? gt("Verify and sign in") : gt("Login")}
               </button>
             </div>
           )}
