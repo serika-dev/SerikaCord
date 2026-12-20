@@ -1,6 +1,6 @@
 # SerikaCord — Full Changelog
 
-**298 commits** · Jan 22 – Jul 21, 2026 · v0.0.1 → v2.9.1.
+**298 commits** · Jan 22 – Jul 21, 2026 · v0.0.1 → v2.9.2.
 
 ---
 
@@ -12,13 +12,21 @@
 
 ### Bug Fixes
 
-- **Linux AppImage media crash & channel crash-loop recovery** — bundled the GStreamer media framework and plugins in the Linux AppImage (with an isolated plugin registry) so channels with video or audio no longer abort `WebKitWebProcess` on Arch and other non-Debian distros, added WebView crash recovery back to Home on Linux, and guarded last-visited channel persistence so a crashing channel can no longer hardlock a server in a crash loop.
-
 ### Performance
 
 ### Security
 
 ### Removed
+
+---
+
+## v2.9.2 — 2026-12-20
+
+**Tag:** `v2.9.2` · **Commit:** `e000b380`
+
+### Bug Fixes
+
+- **Linux AppImage media crash & channel crash-loop recovery** — bundled the GStreamer media framework and plugins in the Linux AppImage (with an isolated plugin registry) so channels with video or audio no longer abort `WebKitWebProcess` on Arch and other non-Debian distros, added WebView crash recovery back to Home on Linux, and guarded last-visited channel persistence so a crashing channel can no longer hardlock a server in a crash loop.
 
 ---
 
