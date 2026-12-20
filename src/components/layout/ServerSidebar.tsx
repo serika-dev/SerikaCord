@@ -35,6 +35,7 @@ import { useMuteOptions, useMutedUntilLabel } from "@/components/notifications/u
 import { openNotificationSettings } from "@/lib/notifications/events";
 import { prefetchChannelMessages } from "@/hooks/useChatSession";
 import { prefetchRoute } from "@/lib/navigation/prefetchRoute";
+import { getSafeLastChannelId } from "@/lib/chat/lastChannel";
 import { useServerLayout, type ServerLayoutEntry } from "@/hooks/useServerLayout";
 import { usePolling } from "@/hooks/usePolling";
 import { useGT } from "gt-next";
@@ -322,10 +323,8 @@ export function ServerSidebar({ onCreateServer, onInvitePeople }: ServerSidebarP
    * "Loading channels…" flash in between.
    */
   const serverHref = (server: Server): string => {
-    try {
-      const last = localStorage.getItem(`sc:last_channel:${server.id}`);
-      if (last) return `/channels/${server.id}/${last}`;
-    } catch { /* SSR / storage disabled */ }
+    const last = getSafeLastChannelId(server.id);
+    if (last) return `/channels/${server.id}/${last}`;
     return `/channels/${server.id}`;
   };
 

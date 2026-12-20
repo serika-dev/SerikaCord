@@ -36,6 +36,46 @@ const FIRST_PARTY_DOMAINS: &[&str] = &[
 ];
 
 static MUTED: AtomicBool = AtomicBool::new(false);
+static WEBVIEW_CRASHED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "linux")]
+const CRASH_RECOVERY_HTML: &str = r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SerikaCord — Recovery</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #0c0c10; color: #e8e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .card {
+    max-width: 440px; padding: 28px; border-radius: 16px;
+    background: #15151d; border: 1px solid rgba(255,255,255,0.08);
+    text-align: center;
+  }
+  h1 { font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+  p { font-size: 13px; line-height: 1.5; color: #a0a0b4; margin-bottom: 20px; }
+  a {
+    display: inline-block; padding: 10px 18px; border-radius: 10px;
+    background: #8B5CF6; color: #fff; text-decoration: none;
+    font-size: 13px; font-weight: 600;
+  }
+  a:hover { opacity: 0.9; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>SerikaCord's renderer crashed repeatedly</h1>
+    <p>We paused automatic reloads to stop a crash loop. You can return to Home safely without reopening the last channel.</p>
+    <a href="https://serika.chat/channels/me">Return to Home</a>
+  </div>
+</body>
+</html>"#;
 
 // Injected into the web app. Receives detected activities from Rust via
 // `window.__serikaSetActivities`, resolves games through the IGDB proxy, and
@@ -339,7 +379,7 @@ fn build_main_window(app: &tauri::AppHandle) {
         .expect("valid start URL");
 
     let opener_handle = app.clone();
-    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_url))
+    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_url))
         .title("SerikaCord")
         .inner_size(1280.0, 800.0)
         .min_inner_size(940.0, 500.0)
@@ -347,14 +387,60 @@ fn build_main_window(app: &tauri::AppHandle) {
         .initialization_script(DESKTOP_ENHANCEMENTS_JS)
         .on_navigation(move |url| {
             let allowed = is_in_app_url(url);
-            // Anything else goes to the system browser, but only web and mail
-            // links: no file:, custom schemes or other handlers.
-            if !allowed && matches!(url.scheme(), "http" | "https" | "mailto") {
+            if allowed {
+                WEBVIEW_CRASHED.store(false, Ordering::SeqCst);
+            } else if matches!(url.scheme(), "http" | "https" | "mailto") {
+                // Anything else goes to the system browser, but only web and mail
+                // links: no file:, custom schemes or other handlers.
                 let _ = opener_handle.opener().open_url(url.as_str(), None::<&str>);
             }
             allowed
         })
         .build();
+
+    #[cfg(target_os = "linux")]
+    if let Ok(window) = built {
+        attach_linux_crash_recovery(&window);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = built;
+}
+
+/// Recover cleanly if WebKitWebProcess crashes (e.g. from a media/GPU fault)
+/// instead of leaving the window permanently blank. Navigates back to Home
+/// rather than reloading the crashing page, and halts into a local recovery
+/// screen if crashes repeat rapidly.
+#[cfg(target_os = "linux")]
+fn attach_linux_crash_recovery(window: &tauri::WebviewWindow) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    use webkit2gtk::{WebProcessTerminationReason, WebViewExt};
+
+    let _ = window.with_webview(|webview| {
+        let recent_crashes: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+        webview
+            .inner()
+            .connect_web_process_terminated(move |wv, reason| {
+                if matches!(reason, WebProcessTerminationReason::TerminatedByApi) {
+                    return;
+                }
+                eprintln!("[webview] WebKitWebProcess terminated: {reason:?}");
+                let now = Instant::now();
+                let crash_count = {
+                    let mut times = recent_crashes.lock().unwrap_or_else(|e| e.into_inner());
+                    times.retain(|t| now.duration_since(*t) < Duration::from_secs(20));
+                    times.push(now);
+                    times.len()
+                };
+                if crash_count <= 2 {
+                    WEBVIEW_CRASHED.store(false, Ordering::SeqCst);
+                    wv.load_uri(&format!("{APP_URL}{START_PATH}"));
+                } else {
+                    WEBVIEW_CRASHED.store(true, Ordering::SeqCst);
+                    wv.load_html(CRASH_RECOVERY_HTML, Some(APP_URL));
+                }
+            });
+    });
 }
 
 /// Whether `url` may load inside the webview: https on a first-party domain
@@ -394,6 +480,47 @@ fn main() {
         }
         if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
             std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+        }
+        // Inside an AppImage, isolate GStreamer's plugin paths and registry
+        // from the host system so bundled Ubuntu GStreamer libraries never
+        // clash with a newer host GStreamer (e.g. Arch Linux's `/usr/lib/gstreamer-1.0`
+        // or `~/.cache/gstreamer-1.0/registry.*.bin`), which otherwise causes
+        // WebKitWebProcess to SIGABRT on `<video>`/`<audio>` elements.
+        if let Some(appdir) = std::env::var_os("APPDIR") {
+            let appdir_path = std::path::PathBuf::from(&appdir);
+            let bundled_plugins = appdir_path.join("usr/lib/gstreamer-1.0");
+            if bundled_plugins.is_dir() {
+                if std::env::var_os("GST_PLUGIN_SYSTEM_PATH_1_0").is_none() {
+                    std::env::set_var("GST_PLUGIN_SYSTEM_PATH_1_0", &bundled_plugins);
+                }
+                if std::env::var_os("GST_PLUGIN_PATH_1_0").is_none() {
+                    std::env::set_var("GST_PLUGIN_PATH_1_0", &bundled_plugins);
+                }
+                if std::env::var_os("GST_REGISTRY_REUSE_PLUGIN_SCANNER").is_none() {
+                    std::env::set_var("GST_REGISTRY_REUSE_PLUGIN_SCANNER", "no");
+                }
+                let bundled_scanner =
+                    appdir_path.join("usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner");
+                if bundled_scanner.is_file()
+                    && std::env::var_os("GST_PLUGIN_SCANNER_1_0").is_none()
+                {
+                    std::env::set_var("GST_PLUGIN_SCANNER_1_0", &bundled_scanner);
+                }
+            }
+            if std::env::var_os("GST_REGISTRY_1_0").is_none() {
+                let cache_root = std::env::var_os("XDG_CACHE_HOME")
+                    .filter(|s| !s.is_empty())
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| {
+                        std::env::var_os("HOME")
+                            .map(|h| std::path::PathBuf::from(h).join(".cache"))
+                    });
+                if let Some(cache_root) = cache_root {
+                    let app_cache = cache_root.join("dev.serika.serikacord");
+                    let _ = std::fs::create_dir_all(&app_cache);
+                    std::env::set_var("GST_REGISTRY_1_0", app_cache.join("gst-registry-1.0.bin"));
+                }
+            }
         }
     }
 
@@ -528,10 +655,12 @@ fn main() {
             Ok(())
         })
         // Close-to-tray: closing the main window hides it, quit via the tray.
+        // If the WebView is stuck on the crash-recovery screen, allow closing
+        // the window to exit cleanly instead of hiding a broken process.
         // The updater window closes normally (no prevent).
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
+                if window.label() == "main" && !WEBVIEW_CRASHED.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = window.hide();
                 }

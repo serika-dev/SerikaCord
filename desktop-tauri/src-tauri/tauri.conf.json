@@ -37,6 +37,9 @@
     "linux": {
       "deb": {
         "section": "net"
+      },
+      "appimage": {
+        "bundleMediaFramework": true
       }
     }
   }

@@ -26,6 +26,12 @@ import { Loader } from "@/components/ui/Loader";
 import { SwipeNav } from "@/components/mobile/SwipeNav";
 import { useThreadPanel } from "@/lib/chat/threadPanelStore";
 import { canHostThreads, isThreadType } from "@/lib/chat/threads";
+import {
+  CHANNEL_SETTLE_MS,
+  clearChannelAttempt,
+  markChannelAttempt,
+  saveLastChannel,
+} from "@/lib/chat/lastChannel";
 
 // Forum / ticket channels only: their view loads the first time one is opened.
 const ForumChannelView = dynamic(() => import("@/components/chat/ForumChannelView").then((m) => m.ForumChannelView), {
@@ -713,15 +719,42 @@ export default function ChannelPage() {
     return () => { cancelled = true; };
   }, [channelId, channels, channelsServerId, currentChannel, setCurrentChannel, serverId, router]);
 
-  // Persist the last-visited channel per server so reloads and server switches
-  // return here instead of falling back to the first channel in the list.
+  // Persist the last-visited channel per server only after it stays alive for
+  // a few seconds. Recording an in-flight attempt immediately means a hard
+  // WebView/renderer crash (which skips cleanup and pagehide) leaves the marker
+  // behind so the next visit to this server skips the crashing channel instead
+  // of locking the user in a crash loop.
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+
   useEffect(() => {
     if (!channelId || !serverId) return;
+    const key = `${serverId}:${channelId}`;
+    markChannelAttempt(serverId, channelId);
+
+    const onCleanExit = () => clearChannelAttempt(serverId, channelId);
+    window.addEventListener("pagehide", onCleanExit);
+    window.addEventListener("beforeunload", onCleanExit);
+
+    const timer = window.setTimeout(() => {
+      clearChannelAttempt(serverId, channelId);
+      setSettledKey(key);
+    }, CHANNEL_SETTLE_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", onCleanExit);
+      window.removeEventListener("beforeunload", onCleanExit);
+      clearChannelAttempt(serverId, channelId);
+    };
+  }, [channelId, serverId]);
+
+  useEffect(() => {
+    if (!channelId || !serverId || settledKey !== `${serverId}:${channelId}`) return;
     const channel = channels.find((c) => c.id === channelId);
     if (channel && (channel.type === "text" || channel.type === "announcement")) {
-      localStorage.setItem(`sc:last_channel:${serverId}`, channelId);
+      saveLastChannel(serverId, channelId);
     }
-  }, [channelId, serverId, channels]);
+  }, [settledKey, channelId, serverId, channels]);
 
   const isNsfw = currentChannel?.isNsfw;
   const isConfirmed = currentChannel ? confirmedNsfwChannels.has(currentChannel.id) : false;

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useServer } from "@/contexts/ServerContext";
+import { pickInitialChannel } from "@/lib/chat/lastChannel";
 import { ChatArea } from "@/components/chat/ChatArea";
 import { MemberSidebar } from "@/components/chat/MemberSidebar";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -35,22 +36,12 @@ export default function ServerPage() {
   // Auto-select channel when channels load
   useEffect(() => {
     if (currentServer && currentServer.id === serverId && channels.length > 0 && !channelId) {
-      // Try to get last visited channel from localStorage
-      const lastVisitedChannelId = localStorage.getItem(`sc:last_channel:${serverId}`);
-      const lastChannel = channels.find((c) => c.id === lastVisitedChannelId && (c.type === "text" || c.type === "announcement"));
-      
-      if (lastChannel && lastChannel.id) {
-        setCurrentChannel(lastChannel);
+      const { channel: target } = pickInitialChannel(serverId, channels);
+      if (target && target.id) {
+        setCurrentChannel(target);
         // replace, not push: this page is a transient redirector — leaving it
         // in history makes Back bounce through the "Loading channels…" flash.
-        router.replace(`/channels/${serverId}/${lastChannel.id}`);
-      } else {
-        // Fallback to first text channel
-        const firstTextChannel = channels.find((c) => c.type === "text");
-        if (firstTextChannel && firstTextChannel.id) {
-          setCurrentChannel(firstTextChannel);
-          router.replace(`/channels/${serverId}/${firstTextChannel.id}`);
-        }
+        router.replace(`/channels/${serverId}/${target.id}`);
       }
     }
   }, [channels, channelId, serverId, router, setCurrentChannel, currentServer]);

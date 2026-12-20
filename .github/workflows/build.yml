@@ -46,6 +46,13 @@ jobs:
             librsvg2-dev \
             libsoup-3.0-dev \
             libxdo-dev \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-libav \
+            gstreamer1.0-gl \
+            gstreamer1.0-pulseaudio \
+            gstreamer1.0-alsa \
             patchelf \
             build-essential \
             file
