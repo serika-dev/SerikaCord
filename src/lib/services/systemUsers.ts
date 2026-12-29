@@ -1,4 +1,5 @@
 import { User, type IUser } from '@/lib/models/User';
+import { dedupeUsername } from '@/lib/services/authPolicy';
 
 // System user IDs (fixed UUIDs for consistency)
 export const SYSTEM_USERS = {
@@ -62,7 +63,10 @@ export async function ensureSystemUsers(): Promise<void> {
       
       if (!existingUser) {
         // Check if a user with the same username already exists (from migration)
-        const migratedUser = await User.findOne({ username: config.username });
+        const sameName = await User.findByUsername(config.username);
+        // Only a row that already was a bot or system user: a person who
+        // happens to have the name must never become staff.
+        const migratedUser = sameName && (sameName.isSystem || sameName.isBot) ? sameName : null;
         if (migratedUser) {
           // Update the migrated user to be a system user
           await User.updateById(migratedUser.id, {
@@ -82,7 +86,7 @@ export async function ensureSystemUsers(): Promise<void> {
           // Create new system user
           await User.create({
             id,
-            username: config.username,
+            username: sameName ? dedupeUsername(config.username, id.replace(/0/g, '') + 'system') : config.username,
             displayName: config.displayName,
             avatar: config.avatar,
             bio: config.bio,

@@ -57,7 +57,7 @@ export async function ensureBotProvisioned(app: IApplication) {
     let lastSuffix = '';
     for (let attempt = 0; attempt < 100; attempt++) {
       const candidate = `${base}${suffix}`.slice(0, 32);
-      const existing = await User.findOne({ username: candidate });
+      const existing = await User.findByUsername(candidate);
       if (!existing) {
         username = candidate;
         break;

@@ -73,6 +73,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/developers/docs/topics/message-formatting", priority: 0.5, changeFrequency: "monthly", lastModified: now },
     { path: "/developers/docs/topics/opcodes-and-status-codes", priority: 0.5, changeFrequency: "monthly", lastModified: now },
     { path: "/developers/docs/topics/bot-verification", priority: 0.5, changeFrequency: "monthly", lastModified: now },
+    { path: "/developers/docs/topics/toka", priority: 0.5, changeFrequency: "monthly", lastModified: now },
     { path: "/developers/docs/topics/teams", priority: 0.4, changeFrequency: "monthly", lastModified: now },
     { path: "/developers/docs/topics/slash-commands", priority: 0.5, changeFrequency: "monthly", lastModified: now },
 

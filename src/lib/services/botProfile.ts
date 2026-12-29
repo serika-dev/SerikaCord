@@ -26,7 +26,7 @@ export async function updateBotProfile(
     if (!limited.success) {
       return { ok: false, status: 400, body: invalidFormBody([{ path: 'username', code: 'USERNAME_RATE_LIMIT', message: 'You are changing your username too fast. Try again later.' }]) };
     }
-    const taken = await User.findOne({ username: patch.username });
+    const taken = await User.findByUsername(patch.username);
     if (taken && taken.id !== bot.id) {
       return { ok: false, status: 400, body: invalidFormBody([{ path: 'username', code: 'USERNAME_ALREADY_TAKEN', message: 'Username is unavailable. Try adding numbers, letters, underscores _ , or periods.' }]) };
     }

@@ -91,6 +91,8 @@ export const rateLimiters_config = {
   integrationTest: { points: 5, duration: 60 },
   // Owner App Directory edits, cover uploads and verification applications, per user.
   appDirectoryEdit: { points: 30, duration: 600 },
+  // Asking for Toka access for an application, per user.
+  tokaAccessRequest: { points: 5, duration: 3600 },
   // Developer portal Activities settings saves (CORD-92), per user.
   activitySettingsEdit: { points: 30, duration: 600 },
   // Activities proxy (<client_id>.<ACTIVITIES_DOMAIN>), per client IP + app: page

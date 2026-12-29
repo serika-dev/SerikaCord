@@ -534,6 +534,17 @@ const rateLimitPlugin = new Elysia({ name: 'rateLimit' })
 
 // Internal service routes (communication from accounts.serika.dev)
 const internalRoutes = new Elysia({ prefix: '/internal' })
+  // Serika Accounts asks before giving someone a username: is there a bot or
+  // system user here with that name (whatever its capitals)? People's own names
+  // aren't told, accounts knows those.
+  .get('/bot-username', async ({ headers, query, set }) => {
+    const { isValidServiceKey } = await import('@/lib/services/auth');
+    if (!isValidServiceKey(headers['x-service-key'])) { set.status = 401; return { error: 'Unauthorized' }; }
+    const name = String((query as Record<string, string | undefined>).name ?? '').trim().slice(0, 64);
+    if (!name) { set.status = 400; return { error: 'name is required' }; }
+    const holder = await User.findByUsername(name);
+    return { taken: Boolean(holder && (holder.isBot || holder.isSystem)) };
+  })
   // Serika Accounts standing webhook (docs: serika-accounts STANDING_API.md).
   // HMAC over the raw body with SERIKACORD_SERVICE_KEY; older versions are
   // ignored; an accounts suspension bans locally (ban_source 'accounts').
@@ -618,7 +629,7 @@ const internalRoutes = new Elysia({ prefix: '/internal' })
           set.status = 400;
           return { error: 'username is required to create a user', success: false };
         }
-        const existing = await User.findOne({ username: requestedUsername });
+        const existing = await User.findByUsername(requestedUsername);
         if (existing && canAdoptLocalUser(existing, { id: userId, email: payload.email, isVerified: payload.isVerified })) {
           user = await User.updateById(existing.id, userData) || existing;
           const { invalidateUserCache } = await import('@/lib/services/auth');
@@ -627,7 +638,7 @@ const internalRoutes = new Elysia({ prefix: '/internal' })
           let username = requestedUsername;
           if (existing) {
             username = dedupeUsername(requestedUsername, userId);
-            if (await User.findOne({ username })) username = dedupeUsername(requestedUsername, userId, 1);
+            if (await User.findByUsername(username)) username = dedupeUsername(requestedUsername, userId, 1);
           }
           let email = userData.email;
           if (email && await User.findOne({ email })) email = undefined;

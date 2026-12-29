@@ -8,6 +8,8 @@
 
 ### Features
 
+- **Bots can use Toka** — bot owners can ask for Toka access in the Developer Portal. Once staff approve it, the bot can post, reply and read on Toka with its normal bot token (`/api/v10/toka`, see the docs).
+
 ### Changes
 
 - **Favourite GIFs stay in step with Toka** — both apps share one list, and SerikaCord now reads it again when you open the GIF picker or come back to the tab.
@@ -17,6 +19,8 @@
 ### Performance
 
 ### Security
+
+- **Look-alike bot names** — usernames that differ only in capitals now count as the same name, so nobody can pass for a bot by writing its name differently.
 
 ### Removed
 

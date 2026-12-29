@@ -15,6 +15,8 @@
 //   POST /api/admin/apps/:appId/listing    { shortDescription?, categories?, tags?, reason? }
 //   GET  /api/admin/apps/directory         ?search&filter&page   (every app, listed or not)
 //   POST /api/admin/apps/:appId/directory  { featured?, delisted?, reason? }
+//   GET  /api/admin/apps/toka              ?status=pending|approved|rejected|revoked
+//   POST /api/admin/apps/:appId/toka       { action: approve|reject|revoke, reason? }   (Toka bot API access)
 // Rules: src/lib/appDirectory/listing.ts (visibility), paging.ts (search/sort/cursor).
 import { Elysia } from 'elysia';
 import { checkRateLimit, getClientIP, isValidObjectId } from '@/lib/security';
@@ -32,6 +34,8 @@ import {
   listDirectoryApps, listVerificationQueue, searchAppsForStaff, STAFF_DIRECTORY_FILTERS, syncBotUserVerified,
   type StaffDirectoryFilter, type VerificationQueueStatus,
 } from '@/lib/services/appDirectory';
+import { countTokaRequests, decideTokaAccess, getTokaAccess, listTokaAccess } from '@/lib/services/tokaAccess';
+import { isTokaDecision, isTokaStatus, planTokaDecision } from '@/lib/toka/access';
 
 type Cookies = Record<string, { value?: unknown }>;
 
@@ -142,6 +146,40 @@ export const adminAppRoutes = new Elysia({ prefix: '/admin/apps' })
     const status = (query as Record<string, string | undefined>).status ?? 'pending';
     if (!QUEUE_STATUSES.has(status)) { set.status = 400; return { error: 'Unknown status' }; }
     return { apps: await listVerificationQueue(status as VerificationQueueStatus) };
+  })
+
+  .get('/toka', async ({ headers, cookie, query, set }) => {
+    const auth = await getStaffAuth(headers, cookie as Cookies, 'apps.manage');
+    if (!auth.user) { set.status = auth.status; return { error: auth.error }; }
+    const status = (query as Record<string, string | undefined>).status ?? 'pending';
+    if (!isTokaStatus(status)) { set.status = 400; return { error: 'Unknown status' }; }
+    const [list, waiting] = await Promise.all([listTokaAccess(status), countTokaRequests()]);
+    const requests = await Promise.all(list.map(async (t) => ({
+      app: await getAppForStaff(t.appId), status: t.status, purpose: t.purpose, note: t.note,
+      requestedAt: t.requestedAt.toISOString(), reviewedAt: t.reviewedAt?.toISOString() ?? null,
+    })));
+    // Deleted applications keep their row; there is nothing left to decide.
+    return { requests: requests.filter((r) => r.app), waiting };
+  })
+
+  .post('/:appId/toka', async ({ headers, cookie, params, body, set }) => {
+    const auth = await getStaffAuth(headers, cookie as Cookies, 'apps.manage');
+    if (!auth.user) { set.status = auth.status; return { error: auth.error }; }
+    if (!isValidObjectId(params.appId)) { set.status = 400; return { error: 'Invalid ID format' }; }
+    const b = (body && typeof body === 'object' ? body : {}) as { action?: unknown; reason?: unknown };
+    if (!isTokaDecision(b.action)) { set.status = 400; return { error: 'Unknown action' }; }
+    const app = await Application.findById(params.appId);
+    if (!app) { set.status = 404; return { error: 'Application not found' }; }
+    const current = await getTokaAccess(app.id);
+    const plan = planTokaDecision(current, b.action, b.reason);
+    if (!plan.ok) { set.status = plan.status; return { error: plan.error }; }
+    if (!(await decideTokaAccess(app.id, current!.status, plan.value.status, auth.user.id, plan.value.note))) {
+      set.status = 409; return { error: 'Someone else just changed this. Reload the list.' };
+    }
+    await logAppAction(auth.user.id, app.id, {
+      op: `app_toka_${b.action}`, appName: app.name, ownerId: app.ownerId, botId: app.botId ?? null, previousStatus: current!.status,
+    }, plan.value.note);
+    return { status: plan.value.status };
   })
 
   .post('/:appId/verification', async ({ headers, cookie, params, body, set }) => {

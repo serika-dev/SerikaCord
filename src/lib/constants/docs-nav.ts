@@ -78,6 +78,7 @@ export const docNav: DocNavSection[] = [
       { label: "Stickers", slug: "topics/stickers" },
       { label: "Teams", slug: "topics/teams" },
       { label: "Bot Verification", slug: "topics/bot-verification" },
+      { label: "Toka", slug: "topics/toka", badge: "NEW" },
     ],
   },
   {

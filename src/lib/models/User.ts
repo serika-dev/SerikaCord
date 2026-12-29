@@ -225,6 +225,20 @@ export const User = {
     return row || null;
   },
 
+  /**
+   * Who has this username, whatever its capitals: "MyBot" and "mybot" are one
+   * name to people, though the unique index tells them apart. Use this, not
+   * findOne, to see if a name is free. An exact match wins.
+   */
+  async findByUsername(username: string) {
+    if (!username) return null;
+    const [row] = await db.select().from(schema.users)
+      .where(sql`lower(${schema.users.username}) = lower(${username})`)
+      .orderBy(sql`(${schema.users.username} = ${username}) DESC`)
+      .limit(1);
+    return row || null;
+  },
+
   async findOne(filter: Record<string, unknown>) {
     const conditions: SQL[] = [];
     for (const [key, value] of Object.entries(filter)) {

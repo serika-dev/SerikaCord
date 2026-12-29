@@ -3,6 +3,7 @@ import { applicationsBotRoutes } from './botApi/applications';
 import { messagesBotRoutes } from './botApi/messages';
 import { guildsBotRoutes } from './botApi/guilds';
 import { socialBotRoutes } from './botApi/social';
+import { tokaBotRoutes } from './botApi/toka';
 import { buildPollView, fromDiscordPollRequest, isPollClosed, normalizePollInput, parseStoredPoll, type StoredPoll } from '@/lib/chat/polls';
 import { dmAllowedFromNonFriend } from '@/lib/settings/privacy';
 import { ChannelWebhook, type IApplication } from '@/lib/models';
@@ -4961,4 +4962,5 @@ export const botApiRoutes = new Elysia({ prefix: '/v10' })
 .use(applicationsBotRoutes)
 .use(messagesBotRoutes)
 .use(guildsBotRoutes)
-.use(socialBotRoutes);
+.use(socialBotRoutes)
+.use(tokaBotRoutes);

@@ -18,6 +18,7 @@ import {
   APP_CATEGORIES, appCategoryLabel, isDirectoryPageVisible, LISTING_LIMITS, staffAppChips, VERIFICATION_SERVER_THRESHOLD,
   type StaffAppChip,
 } from "@/lib/appDirectory/listing";
+import { TOKA_LIMITS, type TokaDecision, type TokaStatus } from "@/lib/toka/access";
 import { cn } from "@/lib/utils";
 
 // Staff "Apps & Bots" tools (Settings → Admin → Apps & Bots, needs apps.manage):
@@ -62,7 +63,7 @@ interface Overview {
   total: number;
 }
 
-type Tab = "overview" | "verification" | "apps";
+type Tab = "overview" | "verification" | "toka" | "apps";
 type QueueStatus = "pending" | "approved" | "rejected";
 type AppFilter = "all" | "listed" | "featured" | "delisted" | "verified" | "official" | "pending" | "private";
 
@@ -99,12 +100,14 @@ export default function AdminAppsPanel() {
         tabs={[
           { id: "overview", label: gt("Overview") },
           { id: "verification", label: stats?.pending ? gt("Verification ({count})", { count: stats.pending }) : gt("Verification") },
+          { id: "toka", label: gt("Toka") },
           { id: "apps", label: gt("All apps") },
         ]}
       />
 
       {tab === "overview" && <OverviewTab stats={stats} onOpen={setTab} />}
       {tab === "verification" && <VerificationTab version={version} onChanged={bump} />}
+      {tab === "toka" && <TokaTab version={version} onChanged={bump} />}
       {tab === "apps" && <AppsTab version={version} onChanged={bump} />}
     </div>
   );
@@ -431,6 +434,106 @@ function VerificationTab({ version, onChanged }: { version: number; onChanged: (
                       </button>
                     )}
                     <DirectoryLink app={app} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+interface TokaRequest { app: StaffApp; status: TokaStatus; purpose: string; note: string | null; requestedAt: string; reviewedAt: string | null }
+
+/** Bots whose owners asked to use Toka through the bot API. */
+function TokaTab({ version, onChanged }: { version: number; onChanged: () => void }) {
+  const gt = useGT();
+  const locale = useLocale();
+  const [status, setStatus] = useState<TokaStatus>("pending");
+  const { data, loading, error } = useJsonQuery<{ requests: TokaRequest[]; waiting: number }>(`/api/admin/apps/toka?status=${status}`, version);
+  const [open, setOpen] = useState<{ id: string; action: TokaDecision } | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const start = (id: string, action: TokaDecision) => { setOpen({ id, action }); setReason(""); };
+  const decide = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!open) return;
+    setBusy(true);
+    try {
+      await sendJson(`/api/admin/apps/${open.id}/toka`, { method: "POST", json: { action: open.action, reason: reason.trim() || undefined } });
+      toast.success(open.action === "approve" ? gt("Toka access approved") : open.action === "reject" ? gt("Toka request rejected") : gt("Toka access revoked"));
+      setOpen(null);
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : gt("Action failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requests = data?.requests ?? [];
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-[var(--text-secondary)]">
+        {gt("Approved bots can post, reply and read on Toka with their bot token. They can't like, repost, vote or follow.")}
+      </p>
+      <SettingsSubTabs<TokaStatus>
+        variant="segmented"
+        ariaLabel={gt("Toka request status")}
+        value={status}
+        onChange={(s) => { setStatus(s); setOpen(null); }}
+        tabs={[
+          { id: "pending", label: data?.waiting ? gt("Pending ({count})", { count: data.waiting }) : gt("Pending") },
+          { id: "approved", label: gt("Approved") },
+          { id: "rejected", label: gt("Rejected") },
+          { id: "revoked", label: gt("Revoked") },
+        ]}
+      />
+      {error && <p className="text-sm text-red-500">{error}</p>}
+      {loading && !data ? (
+        <div className="flex justify-center py-10"><Loader size={24} /></div>
+      ) : requests.length === 0 ? (
+        <SettingsEmptyState icon={Bot} title={status === "pending" ? gt("No Toka requests waiting") : gt("Nothing here yet")} />
+      ) : (
+        <ul className="space-y-3">
+          {requests.map((r) => {
+            const action = open?.id === r.app.id ? open.action : null;
+            return (
+              <li key={r.app.id} className={cn(cardClass, "p-4")}>
+                <AppHeader app={r.app} />
+                <p className="mt-3 whitespace-pre-wrap rounded-md bg-[var(--bg-hover)] px-3 py-2 text-sm text-[var(--text-primary)]">{r.purpose}</p>
+                <p className="mt-2 text-xs text-[var(--text-muted)]">
+                  {gt("Requested {date}", { date: new Date(r.requestedAt).toLocaleString(locale) })}
+                  {r.reviewedAt && <> · {gt("Reviewed {date}", { date: new Date(r.reviewedAt).toLocaleString(locale) })}</>}
+                </p>
+                {r.note && <p className="mt-2 text-sm text-[var(--text-secondary)]"><span className="font-semibold">{gt("Staff note:")}</span> {r.note}</p>}
+                {action ? (
+                  <form className="mt-3 space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)] p-3" onSubmit={decide}>
+                    <label className="block text-sm text-[var(--text-primary)]">
+                      {action === "approve" ? gt("Note for the developer (optional)") : gt("Why? The developer sees this.")}
+                      <textarea className={cn(textareaClass, "mt-1")} rows={2} maxLength={TOKA_LIMITS.note} value={reason} required={action !== "approve"} onChange={(e) => setReason(e.target.value)} autoFocus />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="submit" disabled={busy || (action !== "approve" && !reason.trim())} className={action === "approve" ? successBtn : dangerBtn}>
+                        {busy ? <Loader size={16} /> : action === "approve" ? gt("Approve") : action === "reject" ? gt("Reject request") : gt("Revoke access")}
+                      </button>
+                      <button type="button" className={secondaryBtn} onClick={() => setOpen(null)} disabled={busy}>{gt("Cancel")}</button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {r.status !== "approved" && (
+                      <button type="button" className={successBtn} onClick={() => start(r.app.id, "approve")}><Check className="h-4 w-4" aria-hidden />{gt("Approve")}</button>
+                    )}
+                    {r.status === "pending" && (
+                      <button type="button" className={secondaryBtn} onClick={() => start(r.app.id, "reject")}><X className="h-4 w-4" aria-hidden />{gt("Reject")}</button>
+                    )}
+                    {r.status === "approved" && (
+                      <button type="button" className={secondaryBtn} onClick={() => start(r.app.id, "revoke")}><ShieldOff className="h-4 w-4" aria-hidden />{gt("Revoke access")}</button>
+                    )}
                   </div>
                 )}
               </li>

@@ -658,7 +658,7 @@ export async function authenticateRequest(
       // Otherwise this accounts user gets their own row under a de-duplicated
       // username — never someone else's identity (bots, system users,
       // Discord-created users exist only locally).
-      const existingByUsername = await User.findOne({ username: accountsUsername });
+      const existingByUsername = await User.findByUsername(accountsUsername);
       if (existingByUsername && canAdoptLocalUser(existingByUsername, {
         id: userId,
         email: accountsUser.email,
@@ -674,7 +674,7 @@ export async function authenticateRequest(
         let username = accountsUsername;
         if (existingByUsername) {
           username = dedupeUsername(accountsUsername, userId);
-          if (await User.findOne({ username })) username = dedupeUsername(accountsUsername, userId, 1);
+          if (await User.findByUsername(username)) username = dedupeUsername(accountsUsername, userId, 1);
         }
         // email is UNIQUE locally: don't collide with a row we refused to adopt.
         let email: string | undefined = accountsUser.email ? String(accountsUser.email).toLowerCase() : `${username}@serika.dev`;
@@ -777,7 +777,7 @@ export async function registerUser(data: {
   }
 
   // Check if username already exists
-  const existingUsername = await User.findOne({ username: data.username });
+  const existingUsername = await User.findByUsername(data.username);
   if (existingUsername) {
     return { error: 'Username already taken' };
   }
@@ -938,10 +938,10 @@ export async function handleDiscordOAuth(discordUser: {
   }
 
   let username = (discordUser.username || '').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 32) || 'user';
-  if (await User.findOne({ username })) {
+  if (await User.findByUsername(username)) {
     const base = username;
     username = dedupeUsername(base, discordUser.id);
-    if (await User.findOne({ username })) username = dedupeUsername(base, discordUser.id, 1);
+    if (await User.findByUsername(username)) username = dedupeUsername(base, discordUser.id, 1);
   }
 
   // Create new user — do NOT set avatar from Discord; it belongs only in the connection

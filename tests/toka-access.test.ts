@@ -1,0 +1,81 @@
+import { describe, expect, test } from 'bun:test';
+import { askAgainAt, fromToka, planTokaDecision, planTokaRequest, TOKA_COOLDOWN_MS, tokaError, tokaTarget, toTokaBody, type TokaAccess } from '../src/lib/toka/access';
+
+const NOW = Date.UTC(2026, 11, 29);
+const access = (status: TokaAccess['status'], reviewedAt: Date | null = null): TokaAccess => ({ status, purpose: 'x', requestedAt: new Date(NOW), reviewedAt, note: null });
+const purpose = 'Posts the weather for Amsterdam every morning at eight.';
+const id = 'a'.repeat(24);
+
+describe('asking for access', () => {
+  const ask = (o: Partial<Parameters<typeof planTokaRequest>[0]> = {}) => planTokaRequest({ isOwner: true, hasBot: true, current: null, purpose, ...o }, NOW);
+  test('the owner of a bot can ask', () => expect(ask()).toEqual({ ok: true, value: { purpose } }));
+  test('nobody else, not without a bot, not without saying why', () => {
+    expect(ask({ isOwner: false })).toMatchObject({ ok: false, status: 403 });
+    expect(ask({ hasBot: false })).toMatchObject({ ok: false, status: 400 });
+    expect(ask({ purpose: '  posts  ' })).toMatchObject({ ok: false, status: 400 });
+    expect(ask({ purpose: { evil: true } })).toMatchObject({ ok: false, status: 400 });
+  });
+  test('not twice', () => {
+    expect(ask({ current: access('pending') })).toMatchObject({ ok: false, status: 409 });
+    expect(ask({ current: access('approved') })).toMatchObject({ ok: false, status: 409 });
+  });
+  test('a week after a no', () => {
+    const no = access('rejected', new Date(NOW - 1000));
+    expect(ask({ current: no })).toMatchObject({ ok: false, status: 400 });
+    expect(askAgainAt(no, NOW)?.getTime()).toBe(NOW - 1000 + TOKA_COOLDOWN_MS);
+    expect(ask({ current: access('revoked', new Date(NOW - TOKA_COOLDOWN_MS)) }).ok).toBe(true);
+  });
+});
+
+describe('deciding', () => {
+  test('staff can approve, reject and revoke', () => {
+    expect(planTokaDecision(access('pending'), 'approve', '')).toEqual({ ok: true, value: { status: 'approved', note: null } });
+    expect(planTokaDecision(access('pending'), 'reject', 'spam')).toEqual({ ok: true, value: { status: 'rejected', note: 'spam' } });
+    expect(planTokaDecision(access('approved'), 'revoke', 'spam')).toEqual({ ok: true, value: { status: 'revoked', note: 'spam' } });
+    expect(planTokaDecision(access('revoked'), 'approve', '').ok).toBe(true);
+  });
+  test('only what makes sense, with a reason for a no', () => {
+    expect(planTokaDecision(null, 'approve', '')).toMatchObject({ status: 404 });
+    expect(planTokaDecision(access('pending'), 'reject', ' ')).toMatchObject({ status: 400 });
+    expect(planTokaDecision(access('approved'), 'reject', 'x')).toMatchObject({ status: 409 });
+    expect(planTokaDecision(access('pending'), 'revoke', 'x')).toMatchObject({ status: 409 });
+  });
+});
+
+describe('routes', () => {
+  const at = (m: string, p: string, q = {}) => { const t = tokaTarget(m, p, q); return t && `${t.method} ${t.path}${t.query}`; };
+  test('each goes to its place on Toka', () => {
+    expect(at('POST', 'posts')).toBe('POST /api/tweets');
+    expect(at('GET', 'posts', { cursor: '1_a', limit: '5', evil: 'x' })).toBe('GET /api/tweets?feed=latest&cursor=1_a&limit=5');
+    expect(at('PATCH', `posts/${id}`)).toBe(`PUT /api/tweets/${id}/edit`);
+    expect(at('DELETE', `replies/${id}`)).toBe(`DELETE /api/replies/${id}/delete`);
+    expect(at('POST', `replies/${id}/replies`)).toBe(`POST /api/replies/${id}/replies`);
+    expect(at('POST', `posts/${id}/quotes`)).toBe(`POST /api/tweets/${id}/quote`);
+    expect(at('GET', 'users/mika/posts')).toBe('GET /api/users/mika/tweets');
+    expect(at('POST', 'mentions/read')).toBe('PATCH /api/notifications');
+    expect(at('GET', '@me')).toBe('GET /api/bots/me');
+  });
+  test('and nothing else gets through', () => {
+    for (const [m, p] of [['POST', `posts/${id}/like`], ['POST', 'users/mika'], ['GET', 'admin/users'], ['GET', 'users/..%2Fadmin'], ['GET', 'users/../admin'], ['GET', 'posts/../../admin'], ['DELETE', 'posts'], ['POST', `replies/${id}/quotes`], ['GET', `posts/${id}/replies/more`], ['GET', '']] as const) {
+      expect(at(m, p)).toBeNull();
+    }
+  });
+});
+
+describe('what goes in and out', () => {
+  test('a post, in Toka’s words, and nothing extra', () => {
+    expect(toTokaBody({ content: 'hi', media: ['a', 1], gif_url: 'g', poll: { options: ['a', 'b'], duration_hours: 24 }, sensitive: true, userId: 'x' }))
+      .toEqual({ content: 'hi', relatedMedia: ['a'], gifUrl: 'g', poll: { options: ['a', 'b'], durationMinutes: 1440 } });
+    expect(toTokaBody(null)).toEqual({ content: '' });
+  });
+  test('an answer in the bot API’s style', () => {
+    expect(fromToka({ items: [{ _id: '1', kind: 'tweet', createdAt: 'd', user: { _id: '2', isBot: true } }], tweets: [], nextCursor: null }))
+      .toEqual({ items: [{ id: '1', type: 'post', created_at: 'd', user: { id: '2', is_bot: true } }], next_cursor: null });
+    expect(fromToka({ message: 'Posted', tweet: { _id: '1' } })).toEqual({ post: { id: '1' } });
+  });
+  test('errors', () => {
+    expect(tokaError(429, { error: 'Too many posts', code: 'BOT_POSTS' })).toEqual({ status: 429, body: { code: 0, message: 'Too many posts', toka_code: 'BOT_POSTS' } });
+    // Our key being wrong isn't the bot's business.
+    expect(tokaError(401, { error: 'Not a bot SerikaCord vouches for.' }).status).toBe(503);
+  });
+});

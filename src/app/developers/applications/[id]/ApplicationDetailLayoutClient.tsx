@@ -18,6 +18,7 @@ import {
   LayoutGrid,
   Share2,
   Rocket,
+  Feather,
 } from "lucide-react";
 import { useApplication } from "./useApplication";
 import { useGT } from "gt-next";
@@ -43,6 +44,7 @@ export default function ApplicationDetailLayoutClient({
     { label: gt("Social SDK"), href: "social-sdk", icon: Share2 },
     { label: gt("Activities"), href: "activities", icon: Rocket },
     { label: gt("Widget"), href: "widget", icon: LayoutGrid },
+    { label: gt("Toka"), href: "toka", icon: Feather },
     { label: gt("Webhooks"), href: "webhooks", icon: Webhook },
     { label: gt("App Directory Page"), href: "directory", icon: Gift },
     { label: gt("Analytics"), href: "analytics", icon: Activity },

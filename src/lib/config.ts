@@ -9,6 +9,8 @@ export const config = {
   // Accounts API (external auth service)
   ACCOUNTS_API_URL: process.env.ACCOUNTS_URL || 'https://accounts.serika.dev',
   ACCOUNTS_SERVICE_KEY: process.env.AUTH_INTERNAL_KEY || process.env.AUTH_SERVICE_INTERNAL_KEY || 'serika-internal-auth-key-change-in-production',
+  // Toka (toka.serika.dev), for approved bots (/api/v10/toka/*). TOKA_URL=off turns it off.
+  TOKA_URL: process.env.TOKA_URL === 'off' ? '' : (process.env.TOKA_URL || 'https://toka.serika.dev').replace(/\/+$/, ''),
   // Browser-facing accounts origin for the sign-in hand-off ("Sign in with
   // passkey"). Separate from ACCOUNTS_URL, which may be an internal address.
   ACCOUNTS_PUBLIC_URL: process.env.ACCOUNTS_PUBLIC_URL || 'https://accounts.serika.dev',

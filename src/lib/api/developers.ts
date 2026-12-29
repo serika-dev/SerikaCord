@@ -798,6 +798,38 @@ export const developerRoutes = new Elysia({ prefix: '/developers' })
 
 // ─── Application Emojis ────────────────────────────────────
 
+// ─── Toka access (src/lib/toka/access.ts) ──────────────────
+.get('/applications/:id/toka', async ({ headers, cookie, params, set }) => {
+  const access = await requireAppAccess(headers, cookie as Record<string, { value?: unknown }>, params.id, set);
+  if ('error' in access) return access.error;
+  const { getTokaAccess } = await import('@/lib/services/tokaAccess');
+  const { askAgainAt } = await import('@/lib/toka/access');
+  const toka = await getTokaAccess(access.app.id);
+  return {
+    access: toka && {
+      status: toka.status, purpose: toka.purpose, requestedAt: toka.requestedAt.toISOString(),
+      reviewedAt: toka.reviewedAt?.toISOString() ?? null, note: toka.note, askAgainAt: askAgainAt(toka)?.toISOString() ?? null,
+    },
+    isOwner: access.app.ownerId === access.user.id,
+    hasBot: Boolean(access.app.botId),
+  };
+})
+.post('/applications/:id/toka', async ({ headers, cookie, params, body, set }) => {
+  const access = await requireAppAccess(headers, cookie as Record<string, { value?: unknown }>, params.id, set);
+  if ('error' in access) return access.error;
+  const { app, user } = access;
+  const { getTokaAccess, requestTokaAccess } = await import('@/lib/services/tokaAccess');
+  const { planTokaRequest } = await import('@/lib/toka/access');
+  const plan = planTokaRequest({
+    isOwner: app.ownerId === user.id, hasBot: Boolean(app.botId), current: await getTokaAccess(app.id),
+    purpose: (body as { purpose?: unknown } | null)?.purpose,
+  });
+  if (!plan.ok) { set.status = plan.status; return { error: plan.error }; }
+  if (!(await checkRateLimit('tokaAccessRequest', user.id)).success) { set.status = 429; return { error: 'Too many requests. Try again later.' }; }
+  // Staff review it in Settings → Admin → Apps & Bots → Toka (/api/admin/apps/toka).
+  if (!(await requestTokaAccess(app.id, user.id, plan.value.purpose))) { set.status = 409; return { error: 'Your request is already waiting for review' }; }
+  return { status: 'pending' };
+})
 .get('/applications/:id/emojis', async ({ headers, cookie, params, set }) => {
   const access = await requireAppAccess(headers, cookie as Record<string, { value?: unknown }>, params.id, set);
   if ('error' in access) return access.error;
@@ -1560,7 +1592,7 @@ export const developerRoutes = new Elysia({ prefix: '/developers' })
       set.status = 400;
       return { error: 'Username must be 2-32 characters using letters, numbers, underscores or periods.' };
     }
-    const existing = await User.findOne({ username: normalized });
+    const existing = await User.findByUsername(normalized);
     if (existing && existing.id !== app.botId) {
       set.status = 409;
       return { error: 'That username is already taken.' };
