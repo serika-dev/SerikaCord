@@ -167,12 +167,15 @@ export function fromToka(value: unknown, depth = 0): unknown {
 }
 
 /** Toka's error as a bot API error. */
-export function tokaError(status: number, body: unknown): { status: number; body: { code: number; message: string; toka_code?: string } } {
+export const TOKA_RETRY_SECONDS = 30;
+
+export function tokaError(status: number, body: unknown): { status: number; body: { code: number; message: string; toka_code?: string; retry_after?: number } } {
   const b = isObject(body) ? body : {};
   const message = typeof b.error === 'string' ? b.error : 'Toka could not do that';
   const tokaCode = typeof b.code === 'string' ? { toka_code: b.code } : {};
   // Our own key was refused, or Toka broke: nothing the bot can fix.
   if (status === 401 || status >= 500) return { status: 503, body: { code: 0, message: 'Toka is unavailable right now. Try again later.' } };
   const code = status === 403 ? 50013 : status === 404 ? 10008 : status === 400 ? 50035 : 0;
-  return { status, body: { code, message, ...tokaCode } };
+  // Toka doesn't say how long; its limits count per minute or per hour.
+  return { status, body: { code, message, ...tokaCode, ...(status === 429 ? { retry_after: TOKA_RETRY_SECONDS } : {}) } };
 }

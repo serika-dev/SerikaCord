@@ -111,7 +111,7 @@ describe('what goes in and out', () => {
     expect(fromToka({ message: 'Posted', tweet: { _id: '1' } })).toEqual({ post: { id: '1' } });
   });
   test('errors', () => {
-    expect(tokaError(429, { error: 'Too many posts', code: 'BOT_POSTS' })).toEqual({ status: 429, body: { code: 0, message: 'Too many posts', toka_code: 'BOT_POSTS' } });
+    expect(tokaError(429, { error: 'Too many posts', code: 'BOT_POSTS' })).toEqual({ status: 429, body: { code: 0, message: 'Too many posts', toka_code: 'BOT_POSTS', retry_after: 30 } });
     // Our key being wrong isn't the bot's business.
     expect(tokaError(401, { error: 'Not a bot SerikaCord vouches for.' }).status).toBe(503);
   });

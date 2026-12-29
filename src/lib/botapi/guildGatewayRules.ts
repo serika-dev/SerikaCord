@@ -1,11 +1,12 @@
 /**
  * GET /gateway/bot numbers (pure; tested in tests/guildparity-gateway.test.ts):
  * Discord recommends one shard per 1000 guilds, and reports the daily
- * IDENTIFY budget (1000 per day, max_concurrency 1 like the gateway enforces).
+ * IDENTIFY budget (the gateway's own limit, max_concurrency 1).
  */
+import { GATEWAY_LIMITS } from '@/lib/security/botRateLimit';
 
 export const GUILDS_PER_RECOMMENDED_SHARD = 1000;
-export const IDENTIFY_DAILY = 1000;
+export const IDENTIFY_DAILY = GATEWAY_LIMITS.gatewayIdentifyDaily.points;
 export const IDENTIFY_WINDOW_MS = 86_400_000;
 
 export function recommendedShards(guildCount: number): number {

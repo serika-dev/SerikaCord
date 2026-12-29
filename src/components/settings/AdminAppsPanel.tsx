@@ -63,7 +63,7 @@ interface Overview {
   total: number;
 }
 
-type Tab = "overview" | "verification" | "toka" | "apps";
+type Tab = "overview" | "verification" | "toka" | "api" | "apps";
 type QueueStatus = "pending" | "approved" | "rejected";
 type AppFilter = "all" | "listed" | "featured" | "delisted" | "verified" | "official" | "pending" | "private";
 
@@ -101,6 +101,7 @@ export default function AdminAppsPanel() {
           { id: "overview", label: gt("Overview") },
           { id: "verification", label: stats?.pending ? gt("Verification ({count})", { count: stats.pending }) : gt("Verification") },
           { id: "toka", label: gt("Toka") },
+          { id: "api", label: gt("API access") },
           { id: "apps", label: gt("All apps") },
         ]}
       />
@@ -108,6 +109,7 @@ export default function AdminAppsPanel() {
       {tab === "overview" && <OverviewTab stats={stats} onOpen={setTab} />}
       {tab === "verification" && <VerificationTab version={version} onChanged={bump} />}
       {tab === "toka" && <TokaTab version={version} onChanged={bump} />}
+      {tab === "api" && <ApiAccessTab version={version} onChanged={bump} />}
       {tab === "apps" && <AppsTab version={version} onChanged={bump} />}
     </div>
   );
@@ -539,6 +541,90 @@ function TokaTab({ version, onChanged }: { version: number; onChanged: () => voi
               </li>
             );
           })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+interface ApiSuspended {
+  subject: string; reason: string; times: number; suspendedAt: string;
+  app: { id: string; name: string } | null;
+  user: { id: string; username: string; displayName: string | null } | null;
+}
+
+/** Who lost API access for ignoring rate limits, and giving it back after they contacted support. */
+function ApiAccessTab({ version, onChanged }: { version: number; onChanged: () => void }) {
+  const gt = useGT();
+  const locale = useLocale();
+  const { data, loading, error } = useJsonQuery<{ suspensions: ApiSuspended[] }>("/api/admin/apps/api-access", version);
+  const [open, setOpen] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const restore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await sendJson("/api/admin/apps/api-access/restore", { method: "POST", json: { subject: open, reason: reason.trim() || undefined } });
+      toast.success(gt("API access restored"));
+      setOpen(null);
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : gt("Action failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const list = data?.suspensions ?? [];
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-[var(--text-secondary)]">
+        {gt("API access is suspended automatically when someone keeps sending requests after being told to wait. Their account keeps working. Restore it once they contacted support and fixed the cause.")}
+      </p>
+      {error && <p className="text-sm text-red-500">{error}</p>}
+      {loading && !data ? (
+        <div className="flex justify-center py-10"><Loader size={24} /></div>
+      ) : list.length === 0 ? (
+        <SettingsEmptyState icon={ShieldCheck} title={gt("Nobody is suspended")} />
+      ) : (
+        <ul className="space-y-3">
+          {list.map((s) => (
+            <li key={s.subject} className={cn(cardClass, "p-4")}>
+              <p className="font-semibold text-[var(--text-primary)]">
+                {s.user ? s.user.displayName || s.user.username : gt("Deleted account")}
+                {s.user && <span className="ml-1 font-normal text-[var(--text-muted)]">@{s.user.username}</span>}
+              </p>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                {s.subject.startsWith("webhook:")
+                  ? gt("One channel webhook")
+                  : s.subject.startsWith("grant:")
+                    ? gt("Only through the app {app}", { app: s.app?.name ?? "?" })
+                    : gt("All their applications. Caused by {app}", { app: s.app?.name ?? "?" })}
+              </p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                {gt("Suspended {date}", { date: new Date(s.suspendedAt).toLocaleString(locale) })}
+                {s.times > 1 && <> · {gt("Suspended {count} times so far", { count: s.times })}</>}
+              </p>
+              {open === s.subject ? (
+                <form className="mt-3 space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-hover)] p-3" onSubmit={restore}>
+                  <label className="block text-sm text-[var(--text-primary)]">
+                    {gt("Note for the activity log (optional)")}
+                    <textarea className={cn(textareaClass, "mt-1")} rows={2} maxLength={LISTING_LIMITS.verificationNote} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="submit" disabled={busy} className={successBtn}>{busy ? <Loader size={16} /> : gt("Restore API access")}</button>
+                    <button type="button" className={secondaryBtn} onClick={() => setOpen(null)} disabled={busy}>{gt("Cancel")}</button>
+                  </div>
+                </form>
+              ) : (
+                <button type="button" className={cn(secondaryBtn, "mt-3")} onClick={() => { setOpen(s.subject); setReason(""); }}>
+                  <Check className="h-4 w-4" aria-hidden />{gt("Restore API access")}
+                </button>
+              )}
+            </li>
+          ))}
         </ul>
       )}
     </div>

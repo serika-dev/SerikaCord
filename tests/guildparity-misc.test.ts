@@ -106,8 +106,8 @@ describe("gateway/bot", () => {
     expect(recommendedShards(2500)).toBe(3);
   });
   test("session start limit", () => {
-    expect(sessionStartLimit(null)).toEqual({ total: 1000, remaining: 1000, reset_after: 86_400_000, max_concurrency: 1 });
-    expect(sessionStartLimit({ consumedPoints: 3, msBeforeNext: 1234.4 })).toEqual({ total: 1000, remaining: 997, reset_after: 1234, max_concurrency: 1 });
+    expect(sessionStartLimit(null)).toEqual({ total: 500, remaining: 500, reset_after: 86_400_000, max_concurrency: 1 });
+    expect(sessionStartLimit({ consumedPoints: 3, msBeforeNext: 1234.4 })).toEqual({ total: 500, remaining: 497, reset_after: 1234, max_concurrency: 1 });
     expect(sessionStartLimit({ consumedPoints: 1200, msBeforeNext: 5 }).remaining).toBe(0);
   });
 });

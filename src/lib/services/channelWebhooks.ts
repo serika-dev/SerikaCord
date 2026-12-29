@@ -8,6 +8,7 @@
  * token never selects a webhook by itself. Messages are stored under the
  * webhook's own id (never the creator's), see lib/chat/webhook.
  */
+import { callerOfApp, getApiSuspension, refusedAnswer, suspendedAnswer, type ApiCaller } from '@/lib/services/apiAccess';
 import { randomBytes, randomUUID } from 'crypto';
 import { Channel, ChannelWebhook, type IChannel, type IMessage } from '@/lib/models';
 import { config } from '@/lib/config';
@@ -295,22 +296,32 @@ function apiFailure(f: ApiFailure): WebhookResult {
   return { status: f.status, body: f.body };
 }
 
+/** App-owned webhooks answer for their owner; one made in a channel only for itself. */
+async function webhookCaller(w: WebhookRow): Promise<ApiCaller> {
+  const appId = applicationIdOf(w);
+  return (appId && await callerOfApp(appId)) || { subject: `webhook:${w.id.toLowerCase()}`, userId: w.creatorId, applicationId: null, name: w.name };
+}
+
+/** The refusal of a webhook request over its limit. Slack and GitHub can't wait, so for them it never counts. */
+async function webhookLimited(w: WebhookRow, limiter: 'webhookExecute' | 'webhookToken', counts = true): Promise<WebhookResult | null> {
+  const limit = await checkRateLimit(limiter, w.id);
+  if (limit.success) return null;
+  const retry = limit.retryAfter ?? 1;
+  const headers = { 'Retry-After': String(retry), 'X-RateLimit-Scope': 'shared', Via: '1.1 serika' };
+  if (!counts) return { status: 429, body: { message: 'You are being rate limited.', retry_after: retry, global: false }, headers };
+  const answer = await refusedAnswer(await webhookCaller(w), `${limiter}:${w.id}`, retry);
+  return { ...answer, headers };
+}
+
 /** Execute a webhook. `legacy` keeps the old unversioned response when `wait` isn't given. */
 export async function executeWebhook(
   w: WebhookRow,
   body: unknown,
   query: { wait?: string; thread_id?: string; with_components?: string },
-  opts: { ip?: string; legacy?: boolean } = {},
+  opts: { ip?: string; legacy?: boolean; service?: boolean } = {},
 ): Promise<WebhookResult> {
-  const limit = await checkRateLimit('webhookExecute', w.id);
-  if (!limit.success) {
-    const retry = limit.retryAfter ?? 1;
-    return {
-      status: 429,
-      body: { message: 'You are being rate limited.', retry_after: retry, global: false },
-      headers: { 'Retry-After': String(retry), 'X-RateLimit-Scope': 'shared', Via: '1.1 serika' },
-    };
-  }
+  const limited = await webhookLimited(w, 'webhookExecute', !opts.service);
+  if (limited) return limited;
   const parsed = parseOutgoingMessage(body, { mode: 'create', allowEphemeral: false });
   if (!parsed.ok) return apiFailure(parsed);
   const m = parsed.message;
@@ -495,12 +506,10 @@ export async function runWebhookTokenRoute(
   input: { body?: unknown; threadId?: string },
   run: (body: unknown, threadId: string | undefined) => Promise<WebhookResult>,
 ): Promise<WebhookResult> {
+  if (await getApiSuspension((await webhookCaller(w)).subject)) return suspendedAnswer();
   if (kind === 'manage') {
-    const limit = await checkRateLimit('webhookToken', w.id);
-    if (!limit.success) {
-      const retry = limit.retryAfter ?? 1;
-      return { status: 429, body: { message: 'You are being rate limited.', retry_after: retry, global: false }, headers: { 'Retry-After': String(retry), Via: '1.1 serika' } };
-    }
+    const limited = await webhookLimited(w, 'webhookToken');
+    if (limited) return limited;
   }
   const appId = applicationIdOf(w);
   if (!appId) return run(input.body, input.threadId);

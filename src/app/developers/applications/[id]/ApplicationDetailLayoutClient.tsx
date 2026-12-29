@@ -21,6 +21,7 @@ import {
   Feather,
 } from "lucide-react";
 import { useApplication } from "./useApplication";
+import { ApiSuspendedNotice } from "@/components/apps/ApiSuspendedNotice";
 import { useGT } from "gt-next";
 import { Loader } from "@/components/ui/Loader";
 
@@ -133,6 +134,7 @@ export default function ApplicationDetailLayoutClient({
       {/* Main content */}
       <div className="flex-1 bg-[#0a0a0a]">
         <div className="max-w-4xl mx-auto px-6 py-8">
+          {app?.apiSuspended && <ApiSuspendedNotice />}
           {error ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <div className="size-16 rounded-2xl bg-red-500/10 flex items-center justify-center mb-4">

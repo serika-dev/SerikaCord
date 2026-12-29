@@ -16,7 +16,7 @@ async function run(webhookId: string, token: string, message: Record<string, unk
   const webhook = await findWebhookByToken(webhookId, token);
   if (!webhook) return UNKNOWN_WEBHOOK;
   return runWebhookTokenRoute(webhook, 'execute', { body: message, threadId: q.thread_id }, (b, threadId) =>
-    executeWebhook(webhook, b, { wait: q.wait, thread_id: threadId }, { ip }));
+    executeWebhook(webhook, b, { wait: q.wait, thread_id: threadId }, { ip, service: true }));
 }
 
 /** Slack incoming-webhook payload. Answers `ok` (200, text) like Slack, or the message with ?wait=true. */

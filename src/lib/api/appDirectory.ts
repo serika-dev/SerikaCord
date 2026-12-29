@@ -17,13 +17,15 @@
 //   POST /api/admin/apps/:appId/directory  { featured?, delisted?, reason? }
 //   GET  /api/admin/apps/toka              ?status=pending|approved|rejected|revoked
 //   POST /api/admin/apps/:appId/toka       { action: approve|reject|revoke, reason? }   (Toka bot API access)
+//   GET  /api/admin/apps/api-access        who can't use the API now (ignored rate limits)
+//   POST /api/admin/apps/api-access/restore    { subject, reason? }
 // Rules: src/lib/appDirectory/listing.ts (visibility), paging.ts (search/sort/cursor).
 import { Elysia } from 'elysia';
 import { checkRateLimit, getClientIP, isValidObjectId } from '@/lib/security';
 import { authenticateRequest } from '@/lib/services/auth';
 import { getStaffAuth } from '@/lib/services/staffAuth';
 import { AdminLog } from '@/lib/models/AdminLog';
-import { Application, ServerMember } from '@/lib/models';
+import { Application, ServerMember, User } from '@/lib/models';
 import {
   cleanStaffReason, isAppCategory, isStaffVerificationAction, LISTING_LIMITS, planStaffVerification, showsVerified,
   validateStaffListingPatch,
@@ -35,6 +37,8 @@ import {
   type StaffDirectoryFilter, type VerificationQueueStatus,
 } from '@/lib/services/appDirectory';
 import { countTokaRequests, decideTokaAccess, getTokaAccess, listTokaAccess } from '@/lib/services/tokaAccess';
+import { listApiSuspensions, restoreApiAccess } from '@/lib/services/apiAccess';
+import { isApiSubject } from '@/lib/security/apiSuspension';
 import { isTokaDecision, isTokaStatus, planTokaDecision } from '@/lib/toka/access';
 
 type Cookies = Record<string, { value?: unknown }>;
@@ -160,6 +164,36 @@ export const adminAppRoutes = new Elysia({ prefix: '/admin/apps' })
     })));
     // Deleted applications keep their row; there is nothing left to decide.
     return { requests: requests.filter((r) => r.app), waiting };
+  })
+
+  .get('/api-access', async ({ headers, cookie, set }) => {
+    const auth = await getStaffAuth(headers, cookie as Cookies, 'apps.manage');
+    if (!auth.user) { set.status = auth.status; return { error: auth.error }; }
+    const list = await listApiSuspensions();
+    const suspensions = await Promise.all(list.map(async (s) => {
+      const [app, user] = await Promise.all([
+        s.applicationId ? Application.findById(s.applicationId) : null,
+        s.userId ? User.findById(s.userId) : null,
+      ]);
+      return {
+        subject: s.subject, reason: s.reason, times: s.times, suspendedAt: s.suspendedAt.toISOString(),
+        app: app ? { id: app.id, name: app.name } : null,
+        user: user ? { id: user.id, username: user.username, displayName: user.displayName ?? null } : null,
+      };
+    }));
+    return { suspensions };
+  })
+
+  .post('/api-access/restore', async ({ headers, cookie, body, set }) => {
+    const auth = await getStaffAuth(headers, cookie as Cookies, 'apps.manage');
+    if (!auth.user) { set.status = auth.status; return { error: auth.error }; }
+    const b = (body && typeof body === 'object' ? body : {}) as { subject?: unknown; reason?: unknown };
+    if (!isApiSubject(b.subject)) { set.status = 400; return { error: 'Unknown subject' }; }
+    const reason = cleanStaffReason(b.reason, LISTING_LIMITS.verificationNote);
+    const s = await restoreApiAccess(b.subject, auth.user.id, reason);
+    if (!s) { set.status = 409; return { error: 'Someone else just changed this. Reload the list.' }; }
+    await logAppAction(auth.user.id, s.applicationId ?? s.subject, { op: 'api_access_restore', subject: s.subject, ownerId: s.userId, times: s.times }, reason);
+    return { ok: true };
   })
 
   .post('/:appId/toka', async ({ headers, cookie, params, body, set }) => {

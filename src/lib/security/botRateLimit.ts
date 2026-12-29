@@ -4,32 +4,40 @@
  * Discord-shaped headers/body are unit tested; the counters themselves live in
  * checkRateLimit (src/lib/security/index.ts) under the limiter names below.
  *
- * Every bot request counts against a per-bot global budget (like Discord's
- * 50 requests/second). Writes also count against a per-route bucket keyed by
- * the route's major parameter (channel / guild / webhook), modelled on
- * Discord's documented limits.
+ * Every bot request counts against a per-bot budget per second and per minute,
+ * and against a per-route bucket keyed by the route's major parameter (channel
+ * / guild / webhook). Bots that keep sending while they're told to wait lose
+ * their API access: src/lib/security/apiSuspension.ts.
  */
 
 export const BOT_LIMITS = {
-  botGlobal: { points: 50, duration: 1 },
+  botGlobal: { points: 30, duration: 1 },
+  botMinute: { points: 600, duration: 60 },
   botMessageSend: { points: 5, duration: 5 },
-  botMessageDelete: { points: 5, duration: 1 },
-  // Discord: one reaction change per 250 ms per channel.
-  botReaction: { points: 4, duration: 1 },
-  botBulkDelete: { points: 1, duration: 1 },
-  botTyping: { points: 5, duration: 5 },
-  botWrite: { points: 30, duration: 10 },
+  // Messages in all channels together.
+  botMessageMinute: { points: 100, duration: 60 },
+  botMessageDelete: { points: 3, duration: 1 },
+  botReaction: { points: 3, duration: 1 },
+  botBulkDelete: { points: 1, duration: 2 },
+  botTyping: { points: 3, duration: 10 },
+  botRead: { points: 20, duration: 10 },
+  botWrite: { points: 10, duration: 10 },
+} as const;
+
+/** Bot API requests without a valid token, per IP. Going over blocks for a minute. */
+export const ANONYMOUS_LIMITS = {
+  botAnonymous: { points: 60, duration: 60, blockDuration: 60 },
 } as const;
 
 export type BotLimiterName = keyof typeof BOT_LIMITS;
 
 /**
  * Gateway IDENTIFY budget per bot (Discord: max_concurrency 1 = one IDENTIFY
- * per 5 s, and 1000 session starts per day). Used by src/lib/gateway/core.ts.
+ * per 5 s; per day we allow 500, Discord 1000). Used by src/lib/gateway/core.ts.
  */
 export const GATEWAY_LIMITS = {
   gatewayIdentify: { points: 1, duration: 5 },
-  gatewayIdentifyDaily: { points: 1000, duration: 86_400 },
+  gatewayIdentifyDaily: { points: 500, duration: 86_400 },
 } as const;
 
 export interface BotBucket {
@@ -39,6 +47,8 @@ export interface BotBucket {
   /** Opaque bucket id for X-RateLimit-Bucket. */
   bucket: string;
   limit: number;
+  /** Counts all of the bot's requests, so a 429 pauses the whole bot. */
+  global: boolean;
 }
 
 /** Discord "major parameters": a bucket is per route template AND per value of these. */
@@ -59,7 +69,7 @@ function hashBucket(s: string): string {
 
 /**
  * The buckets one request counts against, most specific first (the last one
- * is always the per-bot global bucket). `route` is the matched route template,
+ * are always the per-bot global buckets). `route` is the matched route template,
  * e.g. `/api/v10/channels/:channelId/messages`.
  */
 export function botRequestBuckets(
@@ -74,17 +84,21 @@ export function botRequestBuckets(
   const out: BotBucket[] = [];
   const add = (limiter: BotLimiterName, name: string) => {
     const bucket = hashBucket(`${name}`);
-    out.push({ limiter, key: `${botId}:${bucket}:${major}`, bucket, limit: BOT_LIMITS[limiter].points });
+    out.push({ limiter, key: `${botId}:${bucket}:${major}`, bucket, limit: BOT_LIMITS[limiter].points, global: false });
   };
-  if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') {
-    if (m === 'POST' && tpl === '/channels/:channelId/messages') add('botMessageSend', 'message-send');
+  if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') add('botRead', `GET ${tpl}`);
+  else {
+    if (m === 'POST' && tpl === '/channels/:channelId/messages') {
+      add('botMessageSend', 'message-send');
+      out.push({ limiter: 'botMessageMinute', key: botId, bucket: 'messages', limit: BOT_LIMITS.botMessageMinute.points, global: false });
+    }
     else if (tpl.includes('/reactions')) add('botReaction', 'reactions');
     else if (m === 'DELETE' && tpl === '/channels/:channelId/messages/:messageId') add('botMessageDelete', 'message-delete');
     else if (m === 'POST' && tpl === '/channels/:channelId/messages/bulk-delete') add('botBulkDelete', 'bulk-delete');
     else if (m === 'POST' && tpl === '/channels/:channelId/typing') add('botTyping', 'typing');
     else add('botWrite', `${m} ${tpl}`);
   }
-  out.push({ limiter: 'botGlobal', key: botId, bucket: 'global', limit: BOT_LIMITS.botGlobal.points });
+  for (const limiter of ['botGlobal', 'botMinute'] as const) out.push({ limiter, key: botId, bucket: 'global', limit: BOT_LIMITS[limiter].points, global: true });
   return out;
 }
 

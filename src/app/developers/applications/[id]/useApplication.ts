@@ -38,6 +38,8 @@ export interface ApplicationData {
   publicKey?: string | null;
   botAvatar?: string | null;
   botUsername?: string | null;
+  /** The owner ignored rate limits: no API or gateway until support lifts it. */
+  apiSuspended?: boolean;
 }
 
 export function useApplication(appId: string) {

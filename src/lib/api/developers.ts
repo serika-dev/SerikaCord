@@ -417,13 +417,20 @@ export const developerRoutes = new Elysia({ prefix: '/developers' })
       botUsername: botInfo?.username ?? null,
     };
   });
-  return { applications: enriched };
+  const { getApiSuspension } = await import('@/lib/services/apiAccess');
+  return { applications: enriched, apiSuspended: (await getApiSuspension(`user:${user.id.toLowerCase()}`)) !== null };
 })
 
 // Create application
 .post('/applications', async ({ headers, cookie, body, set }) => {
   const { user, error: authError } = await getAuth(headers, cookie as Record<string, { value?: unknown }>);
   if (!user) { set.status = 401; return { error: authError || 'Unauthorized' }; }
+
+  // A new application must not be a way around a suspension.
+  const { getApiSuspension } = await import('@/lib/services/apiAccess');
+  if (await getApiSuspension(`user:${user.id.toLowerCase()}`)) {
+    set.status = 403; return { error: 'Your API access is suspended. Contact support@serika.dev to get it back.' };
+  }
 
   const { name } = body as { name?: string };
   if (!name || typeof name !== 'string' || name.trim().length === 0) {
@@ -491,6 +498,8 @@ export const developerRoutes = new Elysia({ prefix: '/developers' })
   // (the verification card read the stale 0 and never offered "Apply").
   const { countBotServers } = await import('@/lib/services/appDirectory');
   if (sanitized) sanitized.serverCount = await countBotServers(app.botId);
+  const { appCaller, getApiSuspension } = await import('@/lib/services/apiAccess');
+  const apiSuspended = (await getApiSuspension(appCaller(app).subject)) !== null;
   let botAvatar: string | null = null;
   let botUsername: string | null = null;
   if (app.botId) {
@@ -498,7 +507,7 @@ export const developerRoutes = new Elysia({ prefix: '/developers' })
     botAvatar = botUser?.avatar ?? null;
     botUsername = botUser?.username ?? null;
   }
-  return { application: { ...sanitized, emojiCount, webhookCount, botAvatar, botUsername } };
+  return { application: { ...sanitized, emojiCount, webhookCount, botAvatar, botUsername, apiSuspended } };
 })
 
 // Update application
@@ -1278,26 +1287,16 @@ export const developerRoutes = new Elysia({ prefix: '/developers' })
 }))
 
 .get('/gateway/bot', async ({ headers, set }) => {
-  const authHeader = headers.authorization;
-  if (!authHeader?.startsWith('Bot ')) { set.status = 401; return { error: 'Unauthorized' }; }
-
-  const token = authHeader.slice(4);
-  const app = await Application.findOne({ botToken: token });
-  if (!app) { set.status = 401; return { error: 'Invalid token' }; }
-
-  return {
-    url: config.GATEWAY_URL,
-    shards: 1,
-    session_start_limit: {
-      total: 1000,
-      remaining: 1000,
-      reset_after: 86400000,
-      max_concurrency: 1,
-    },
-  };
+  const { callerOfRequest, guardApiRequest } = await import('@/lib/services/apiAccess');
+  const caller = headers.authorization?.startsWith('Bot ') ? await callerOfRequest(headers.authorization) : null;
+  if (!caller) { set.status = 401; return { error: 'Unauthorized' }; }
+  const { botRequestBuckets } = await import('@/lib/security/botRateLimit');
+  const guarded = await guardApiRequest(caller.who, botRequestBuckets(caller.key, 'GET', '/v10/gateway/bot'));
+  if ('answer' in guarded) { Object.assign(set.headers, guarded.answer.headers); set.status = guarded.answer.status; return guarded.answer.body; }
+  Object.assign(set.headers, guarded.headers);
+  const { gatewayBotInfo } = await import('@/lib/botapi/guildExtras');
+  return { ...(await gatewayBotInfo(caller.key)), url: config.GATEWAY_URL };
 })
-
-
 
 // ─── Application Analytics ─────────────────────────────────
 

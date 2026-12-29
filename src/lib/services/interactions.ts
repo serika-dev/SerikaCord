@@ -239,7 +239,9 @@ async function deliver(app: App, state: InteractionState, token: string, payload
   const quiet = state.type === InteractionType.APPLICATION_COMMAND_AUTOCOMPLETE;
   if (app.interactionsEndpointUrl) {
     // Snowflake-format apps get snowflakes over HTTP too (the gateway translates per session).
-    const res = await postSignedInteraction(app, await outboundForApp(app.id, payload));
+    const { appCaller, getApiSuspension } = await import('@/lib/services/apiAccess');
+    const suspended = await getApiSuspension(appCaller(app).subject);
+    const res = suspended ? null : await postSignedInteraction(app, await outboundForApp(app.id, payload));
     if (!res || !res.ok || !res.body || typeof res.body !== 'object') {
       if (!quiet) void notifyInvoker(state.invokerId, { event: 'failed', interactionId: state.id, channelId: state.channelId, reason: 'no_response' });
       return { ok: true, interactionId: state.id };
@@ -633,10 +635,14 @@ async function findTarget(state: InteractionState, messageId: string): Promise<T
  */
 async function tokenRateLimited(state: InteractionState): Promise<CallbackResult | null> {
   const { checkRateLimit } = await import('@/lib/security');
+  const { callerOfApp, getApiSuspension, refusedAnswer, suspendedAnswer } = await import('@/lib/services/apiAccess');
+  const who = await callerOfApp(state.applicationId);
+  if (who && await getApiSuspension(who.subject)) return suspendedAnswer();
   for (const [limiter, key] of [['interactionToken', state.id], ['interactionApp', state.applicationId]] as const) {
     const r = await checkRateLimit(limiter, key);
     if (!r.success) {
       const retry = Math.max(0.001, (r.resetAfterMs ?? (r.retryAfter ?? 1) * 1000) / 1000);
+      if (who) return refusedAnswer(who, `${limiter}:${key}`, retry);
       return { status: 429, body: { message: 'You are being rate limited.', retry_after: retry, global: false } };
     }
   }

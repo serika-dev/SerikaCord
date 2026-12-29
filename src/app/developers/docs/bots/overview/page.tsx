@@ -113,7 +113,7 @@ const intents = Intents.GUILDS | Intents.GUILD_MESSAGES | Intents.MESSAGE_CONTEN
 
       <H2 id="rate-limits">{gt("Rate Limits")}</H2>
       <P>
-        {gt("Each bot has a global budget of 50 requests per second, and writes such as sending messages or reacting have per-channel buckets. Responses carry X-RateLimit-* headers; a 429 has a retry_after field and a Retry-After header. See")}{" "}
+        {gt("Each bot has a global budget of 30 requests per second and 600 per minute, and writes such as sending messages or reacting have per-channel buckets. Responses carry X-RateLimit-* headers; a 429 has a retry_after field and a Retry-After header. See")}{" "}
         <Link2 href="/developers/docs/topics/rate-limits">{gt("Rate Limits")}</Link2> {gt("for details.")}
       </P>
 

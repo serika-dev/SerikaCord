@@ -1,4 +1,5 @@
-import { BOT_LIMITS, GATEWAY_LIMITS } from './botRateLimit';
+import { API_IGNORED_LIMITS } from './apiSuspension';
+import { ANONYMOUS_LIMITS, BOT_LIMITS, GATEWAY_LIMITS } from './botRateLimit';
 import { RateLimiterRedis, RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 import sanitizeHtml from 'sanitize-html';
 import xss from 'xss';
@@ -63,7 +64,7 @@ export const rateLimiters_config = {
   cspReport: { points: 60, duration: 60 },
 
   // Incoming channel webhooks, per webhook
-  webhookExecute: { points: 30, duration: 10 },
+  webhookExecute: { points: 10, duration: 10 },
   // Interactions a user starts (slash commands, button clicks, select menus,
   // modal submits) and autocomplete requests while typing an option, per user.
   interactionCreate: { points: 20, duration: 10 },
@@ -73,8 +74,8 @@ export const rateLimiters_config = {
   interactionToken: { points: 5, duration: 2 },
   // Token routes of a channel webhook other than execute (GET / PATCH / DELETE,
   // message edit / delete), per webhook.
-  webhookToken: { points: 30, duration: 10 },
-  interactionApp: { points: 50, duration: 1 },
+  webhookToken: { points: 10, duration: 10 },
+  interactionApp: { points: 30, duration: 1 },
   // Saving an interactions endpoint sends a signed PING, per user.
   interactionsEndpointVerify: { points: 10, duration: 600 },
   // Linking a Discord bot to an application (each attempt calls Discord), per application.
@@ -115,6 +116,9 @@ export const rateLimiters_config = {
   ...BOT_LIMITS,
   // Bot gateway IDENTIFY, per bot
   ...GATEWAY_LIMITS,
+  ...ANONYMOUS_LIMITS,
+  // Requests sent while told to wait: src/lib/security/apiSuspension.ts
+  ...API_IGNORED_LIMITS,
 
   // Fish Audio TTS proxy (paid API), per user
   ttsFish: { points: 30, duration: 60 },

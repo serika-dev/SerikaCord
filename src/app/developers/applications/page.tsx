@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useGT } from "gt-next";
 import { Loader } from "@/components/ui/Loader";
+import { ApiSuspendedNotice } from "@/components/apps/ApiSuspendedNotice";
 import { DevAppAvatar, DevAppStatus } from "@/components/apps/DevAppAvatar";
 
 interface App {
@@ -58,6 +59,7 @@ function Applications() {
   const [apps, setApps] = useState<App[]>([]);
   const [loading, setLoading] = useState(true);
   const [signedOut, setSignedOut] = useState(false);
+  const [suspended, setSuspended] = useState(false);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>("recent");
   const [view, setView] = useState<View>("grid");
@@ -73,7 +75,9 @@ function Applications() {
         return res.ok ? res.json() : null;
       })
       .then((data) => {
-        if (!cancelled && data) setApps(data.applications || []);
+        if (cancelled || !data) return;
+        setApps(data.applications || []);
+        setSuspended(data.apiSuspended === true);
       })
       .catch(() => {})
       .finally(() => {
@@ -169,6 +173,8 @@ function Applications() {
             <Plus className="size-4" /> {gt("New Application")}
           </button>
         </div>
+
+        {suspended && <ApiSuspendedNotice />}
 
         {/* Social SDK note */}
         <Link

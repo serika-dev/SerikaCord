@@ -182,6 +182,19 @@ function serializePresence(doc: any) {
 }
 
 export const socialSdkRoutes = new Elysia({ prefix: '/v1' })
+  // Bot and OAuth2 tokens get the bot API's limits and suspensions. Sessions
+  // are people using SerikaCord and keep the normal per-IP limit.
+  .onBeforeHandle(async ({ headers, request, route, params, set }) => {
+    const { callerOfRequest, guardApiRequest } = await import('@/lib/services/apiAccess');
+    const caller = await callerOfRequest(headers.authorization);
+    if (!caller) return;
+    const { botRequestBuckets } = await import('@/lib/security/botRateLimit');
+    const guarded = await guardApiRequest(caller.who, botRequestBuckets(caller.key, request.method, String(route ?? ''), params as Record<string, string | undefined>));
+    if ('headers' in guarded) { Object.assign(set.headers, guarded.headers); return; }
+    Object.assign(set.headers, guarded.answer.headers);
+    set.status = guarded.answer.status;
+    return guarded.answer.body;
+  })
   // ── Identity ──────────────────────────────────────────────────────────────
   .get('/users/@me', async ({ headers, cookie, set }) => {
     const { user } = await auth(headers, cookie as Record<string, { value?: unknown }>);

@@ -308,7 +308,7 @@ describe("message serializer", () => {
 describe("bot message rate-limit buckets", () => {
   test("bulk delete and typing get their own per-channel buckets", () => {
     const bulk = botRequestBuckets(BOT, "POST", "/api/v10/channels/:channelId/messages/bulk-delete", { channelId: A });
-    expect(bulk.map((b) => b.limiter)).toEqual(["botBulkDelete", "botGlobal"]);
+    expect(bulk.map((b) => b.limiter)).toEqual(["botBulkDelete", "botGlobal", "botMinute"]);
     const typing = botRequestBuckets(BOT, "POST", "/api/v10/channels/:channelId/typing", { channelId: A });
     expect(typing[0].limiter).toBe("botTyping");
     const react = botRequestBuckets(BOT, "DELETE", "/api/v10/channels/:channelId/messages/:messageId/reactions/:emoji", { channelId: A });

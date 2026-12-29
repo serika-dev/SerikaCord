@@ -44,6 +44,10 @@ export const tokaBotRoutes = new Elysia()
     if (!res) return answer(503, { code: 0, message: 'Toka is unavailable right now. Try again later.' });
     if (res.status >= 400) {
       const e = tokaError(res.status, res.body);
+      if (e.body.retry_after) {
+        const { appCaller, noteRefusal } = await import('@/lib/services/apiAccess');
+        await noteRefusal(appCaller(auth.app), 'toka', e.body.retry_after * 1000);
+      }
       return answer(e.status, e.body);
     }
     return answer(res.status, fromToka(res.body));

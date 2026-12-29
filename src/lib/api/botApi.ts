@@ -36,7 +36,7 @@ import {
   type AttachmentMeta, type FileLike,
 } from '@/lib/chat/botMultipart';
 import { checkRateLimit, decryptFromStorage, encryptForStorage, getClientIP, isValidObjectId } from '@/lib/security';
-import { botRequestBuckets, rateLimitedResponse, rateLimitHeaders } from '@/lib/security/botRateLimit';
+import { botRequestBuckets, rateLimitedResponse } from '@/lib/security/botRateLimit';
 import { botIdBoundary } from '@/lib/botapi/boundary';
 import { invalidFormBody as invalidFormBodyAt, validationErrorBody } from '@/lib/botapi/errors';
 import { toDiscordApplication } from '@/lib/botapi/application';
@@ -1423,6 +1423,9 @@ function voiceStatePatchError(b: { channel_id?: unknown; suppress?: unknown; req
 
 // ─── Bot API Routes (Discord v10 compatible) ───────────────
 
+/** Requests the rate limit hook already counted. */
+const refusedByGuard = new WeakSet<Request>();
+
 export const botApiRoutes = new Elysia({ prefix: '/v10' })
 
 // ─── Snowflake id boundary ─────────────────────────────────
@@ -1453,27 +1456,40 @@ export const botApiRoutes = new Elysia({ prefix: '/v10' })
   }
 })
 
-// ─── Per-bot rate limits ───────────────────────────────────
-// Every request counts against the bot's global budget; writes also against a
-// per-route bucket (src/lib/security/botRateLimit.ts). Discord-style
-// X-RateLimit-* headers on every limited response, a Discord-shaped 429 body.
+// ─── Rate limits and suspensions ───────────────────────────
+// Every request counts against the caller's budgets and a per-route bucket
+// (src/lib/security/botRateLimit.ts). Discord-style X-RateLimit-* headers on
+// every answer, a Discord-shaped 429 body. Callers that keep going while told
+// to wait are suspended (src/lib/services/apiAccess.ts). Webhook and
+// interaction tokens have limits of their own.
 .onBeforeHandle(async ({ headers, request, route, params, set }) => {
-  const auth = await authenticateBot(headers);
-  if (!auth) return;
-  const buckets = botRequestBuckets(auth.botUser.id, request.method, String(route ?? ''), params as Record<string, string | undefined>);
-  let shown: Record<string, string> | null = null;
-  for (const b of buckets) {
-    const r = await checkRateLimit(b.limiter, b.key);
-    const resetAfterSeconds = (r.resetAfterMs ?? (r.retryAfter ?? 1) * 1000) / 1000;
-    if (!r.success) {
-      const limited = rateLimitedResponse({ retryAfterSeconds: resetAfterSeconds, global: b.limiter === 'botGlobal' });
-      Object.assign(set.headers, rateLimitHeaders({ limit: b.limit, remaining: 0, resetAfterSeconds, bucket: b.bucket }), limited.headers);
-      set.status = 429;
-      return limited.body;
-    }
-    if (!shown) shown = rateLimitHeaders({ limit: b.limit, remaining: r.remaining ?? 0, resetAfterSeconds, bucket: b.bucket });
+  const { callerOfRequest, guardApiRequest } = await import('@/lib/services/apiAccess');
+  const caller = await callerOfRequest(headers.authorization);
+  if (!caller) {
+    if (/^\/(?:api\/)?v\d+\/(?:webhooks\/[^/]+\/|interactions\/)/.test(String(route ?? ''))) return;
+    const r = await checkRateLimit('botAnonymous', getClientIP(request));
+    if (r.success) return;
+    const limited = rateLimitedResponse({ retryAfterSeconds: r.retryAfter ?? 60, global: true });
+    Object.assign(set.headers, limited.headers);
+    set.status = 429;
+    return limited.body;
   }
-  if (shown) Object.assign(set.headers, shown);
+  const guarded = await guardApiRequest(caller.who, botRequestBuckets(caller.key, request.method, String(route ?? ''), params as Record<string, string | undefined>));
+  if ('headers' in guarded) { Object.assign(set.headers, guarded.headers); return; }
+  Object.assign(set.headers, guarded.answer.headers);
+  set.status = guarded.answer.status;
+  refusedByGuard.add(request);
+  return guarded.answer.body;
+})
+// Routes with a limit of their own (search, invites, crossposts, uploads):
+// ignoring their wait counts the same.
+.onAfterHandle(async ({ headers, request, route, set, response }) => {
+  if (set.status !== 429 || refusedByGuard.has(request)) return;
+  const wait = Number((response as { retry_after?: unknown } | null)?.retry_after);
+  if (!(wait > 0)) return;
+  const { callerOfRequest, noteRefusal } = await import('@/lib/services/apiAccess');
+  const caller = await callerOfRequest(headers.authorization);
+  if (caller) await noteRefusal(caller.who, `route:${request.method} ${route}`, wait * 1000);
 })
 
 // ─── Access guard ──────────────────────────────────────────

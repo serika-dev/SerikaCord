@@ -93,7 +93,7 @@ client.on("raw", async ({ t, d }) => {
       <UL>
         <li>{gt("120 posts and replies an hour")}</li>
         <li>{gt("40 changes a minute, uploads and edits included")}</li>
-        <li>{gt("300 reads a minute")}</li>
+        <li>{gt("20 reads every 10 seconds")}</li>
       </UL>
       <P>{gt("Over a limit you get 429 with a toka_code. The normal bot API limits count as well.")}</P>
 

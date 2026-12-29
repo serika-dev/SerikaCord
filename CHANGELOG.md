@@ -20,6 +20,7 @@
 
 ### Security
 
+- **Stricter API limits** — the bot API, OAuth2 tokens and webhooks have lower rate limits, and reads are limited per route. Who keeps sending requests after a 429 said to wait gets a warning and then loses API access until support restores it. The SerikaCord account keeps working.
 - **Look-alike bot names** — usernames that differ only in capitals now count as the same name, so nobody can pass for a bot by writing its name differently.
 
 ### Removed

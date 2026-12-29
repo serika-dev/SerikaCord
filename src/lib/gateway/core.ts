@@ -233,6 +233,8 @@ export const MAX_REQUEST_IDS = 100;
 /** One full member list per guild per session in this window (else RATE_LIMITED). */
 export const MEMBER_LIST_INTERVAL_MS = 30_000;
 
+const API_SUSPENDED = 'API access suspended. Contact support@serika.dev';
+
 export type IdentifyLimit = 'ok' | 'too_fast' | 'daily';
 
 /** Discord's identify budget per bot: 1 per 5 s (max_concurrency 1) and 1000 per day (Redis). */
@@ -351,6 +353,7 @@ export class GatewayHub {
   async onFrame(conn: Conn, raw: string | Uint8Array) {
     if (!countPayload(conn.data.rate)) {
       conn.close(CLOSE.RATE_LIMITED, 'Rate limited.');
+      if (conn.data.botId) void this.ignoredLimit(conn.data.botId, 'payloads');
       return;
     }
     let frame: { op?: number; d?: unknown };
@@ -369,6 +372,7 @@ export class GatewayHub {
       case OP.HEARTBEAT:
         conn.data.lastHeartbeat = Date.now();
         this.send(conn, OP.HEARTBEAT_ACK, null);
+        if (conn.data.botId) void this.closeIfSuspended(conn, conn.data.botId);
         gwlog(conn.data.sessionId.slice(0, 8), 'heartbeat', conn.data.botId ?? '(unauth)');
         // Keep the bot's presence fresh so it doesn't go stale/offline.
         if (conn.data.botId) {
@@ -627,6 +631,36 @@ export class GatewayHub {
     return resolveBotToken(token);
   }
 
+  // ─── Suspended API access (src/lib/services/apiAccess.ts) ───
+  // Closed with 4004: libraries stop there instead of reconnecting for ever.
+
+  private async isSuspended(app: { id: string; ownerId: string; name: string }): Promise<boolean> {
+    if (!this.persistPresence) return false; // unit tests have no database
+    const { appCaller, getApiSuspension } = await import('@/lib/services/apiAccess');
+    return (await getApiSuspension(appCaller(app).subject)) !== null;
+  }
+
+  private async closeIfSuspended(conn: Conn, botId: string) {
+    const app = await this.appOfBot(botId);
+    if (app && await this.isSuspended(app)) {
+      conn.close(CLOSE.AUTHENTICATION_FAILED, API_SUSPENDED);
+    }
+  }
+
+  /** A gateway limit was hit again. Counts like a request sent while told to wait. */
+  private async ignoredLimit(botId: string, bucket: string) {
+    const app = await this.appOfBot(botId);
+    if (!app) return;
+    const { appCaller, noteRefusal } = await import('@/lib/services/apiAccess');
+    await noteRefusal(appCaller(app), `gateway:${bucket}:${botId}`, bucket === 'identify' ? 5_000 : 60_000);
+  }
+
+  private async appOfBot(botId: string) {
+    if (!this.persistPresence) return null;
+    const { Application } = await import('@/lib/models');
+    return Application.findOne({ botId }).catch(() => null);
+  }
+
   /** Guild shard for a session (Discord formula on the guild's public id). */
   private async guildInShard(session: Session, guildId: string): Promise<boolean> {
     const shard = session.shard;
@@ -655,6 +689,8 @@ export class GatewayHub {
       return;
     }
 
+    if (await this.isSuspended(app)) { conn.close(CLOSE.AUTHENTICATION_FAILED, API_SUSPENDED); return; }
+
     // Privileged intents (GUILD_MEMBERS, GUILD_PRESENCES, MESSAGE_CONTENT) must
     // be enabled for the app in the Developer Portal, like Discord (close 4014).
     const allowedPrivileged = allowedPrivilegedIntents(app);
@@ -674,6 +710,7 @@ export class GatewayHub {
     // Discord's identify limits: one per 5 s per bot (op 9, the client retries)
     // and 1000 per day (close).
     const limit = await this.identifyLimiter(app.botId);
+    if (limit !== 'ok') void this.ignoredLimit(app.botId, 'identify');
     if (limit === 'too_fast') { this.send(conn, OP.INVALID_SESSION, false); return; }
     if (limit === 'daily') { conn.close(CLOSE.RATE_LIMITED, 'Daily identify limit reached.'); return; }
 
@@ -792,6 +829,7 @@ export class GatewayHub {
       conn.close(CLOSE.AUTHENTICATION_FAILED, 'Authentication failed');
       return;
     }
+    if (await this.isSuspended(app)) { conn.close(CLOSE.AUTHENTICATION_FAILED, API_SUSPENDED); return; }
     const sessionId = String(d?.session_id ?? '');
     let entry = this.detached.get(sessionId);
     if (!entry && this.persistPresence) {

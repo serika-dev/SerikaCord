@@ -31,7 +31,7 @@ GET https://api.serika.chat/api/v10/gateway/bot   (Authorization: Bot <token>)
 # {
 #   "url": "wss://api.serika.chat/api/v10/gateway",
 #   "shards": 1,
-#   "session_start_limit": { "total": 1000, "remaining": 998, "reset_after": 81234567, "max_concurrency": 1 }
+#   "session_start_limit": { "total": 500, "remaining": 498, "reset_after": 81234567, "max_concurrency": 1 }
 # }`}</CodeBlock>
       <P>
         <InlineCode>GET /gateway/bot</InlineCode> {gt("recommends one shard per 1,000 guilds the bot is in, and session_start_limit shows how many IDENTIFYs the bot has left today (it reads the real counter without using one up).")}
@@ -118,7 +118,7 @@ GET https://api.serika.chat/api/v10/gateway/bot   (Authorization: Bot <token>)
         <InlineCode>4004</InlineCode>{gt("; a token that matches no bot closes with")} <InlineCode>4004</InlineCode> {gt("directly.")}
       </P>
       <Callout type="warning" title={gt("Identify limits")}>
-        {gt("You can only identify once per connection: a second IDENTIFY (or a RESUME after IDENTIFY) closes with 4005. Like Discord, each bot may identify once every 5 seconds (max_concurrency 1): a faster IDENTIFY is answered with op 9 and the connection stays open, so wait and identify again. Each bot has 1,000 IDENTIFYs per 24 hours; past that the connection closes with 4008. A bot can hold at most 16 live and resumable sessions (more close with 4008), and a socket that hasn't identified or resumed within 20 seconds is closed.")}
+        {gt("You can only identify once per connection: a second IDENTIFY (or a RESUME after IDENTIFY) closes with 4005. Like Discord, each bot may identify once every 5 seconds (max_concurrency 1): a faster IDENTIFY is answered with op 9 and the connection stays open, so wait and identify again. Each bot has 500 IDENTIFYs per 24 hours; past that the connection closes with 4008. A bot can hold at most 16 live and resumable sessions (more close with 4008), and a socket that hasn't identified or resumed within 20 seconds is closed.")}
       </Callout>
 
       <H2 id="ready">{gt("Ready Event")}</H2>

@@ -97,17 +97,20 @@ describe("multipart message bodies", () => {
 describe("per-bot rate limits", () => {
   const BOT = "11111111-1111-4111-8111-111111111111";
 
-  test("message sends are bucketed per channel, plus the global budget", () => {
+  test("message sends are bucketed per channel, plus the budgets of the whole bot", () => {
     const a = botRequestBuckets(BOT, "POST", "/api/v10/channels/:channelId/messages", { channelId: "c1" });
     const b = botRequestBuckets(BOT, "POST", "/api/v10/channels/:channelId/messages", { channelId: "c2" });
-    expect(a.map((x) => x.limiter)).toEqual(["botMessageSend", "botGlobal"]);
+    expect(a.map((x) => x.limiter)).toEqual(["botMessageSend", "botMessageMinute", "botGlobal", "botMinute"]);
+    // Only the bot-wide budgets pause the whole bot.
+    expect(a.map((x) => x.global)).toEqual([false, false, true, true]);
+    expect(a[1].key).toBe(b[1].key);
     expect(a[0].key).not.toBe(b[0].key);
     expect(a[0].bucket).toBe(b[0].bucket);
     expect(a[0].limit).toBe(BOT_LIMITS.botMessageSend.points);
   });
 
-  test("reads only count against the global budget; reactions and deletes have their own", () => {
-    expect(botRequestBuckets(BOT, "GET", "/api/v10/channels/:channelId/messages", { channelId: "c" }).map((x) => x.limiter)).toEqual(["botGlobal"]);
+  test("reads, reactions and deletes have their own buckets", () => {
+    expect(botRequestBuckets(BOT, "GET", "/api/v10/channels/:channelId/messages", { channelId: "c" }).map((x) => x.limiter)).toEqual(["botRead", "botGlobal", "botMinute"]);
     expect(botRequestBuckets(BOT, "PUT", "/api/v10/channels/:channelId/messages/:messageId/reactions/:emoji/@me", { channelId: "c" })[0].limiter).toBe("botReaction");
     expect(botRequestBuckets(BOT, "DELETE", "/api/v10/channels/:channelId/messages/:messageId", { channelId: "c" })[0].limiter).toBe("botMessageDelete");
     expect(botRequestBuckets(BOT, "PATCH", "/api/v10/guilds/:guildId/members/:userId", { guildId: "g" })[0].limiter).toBe("botWrite");
