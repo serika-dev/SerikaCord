@@ -12227,7 +12227,6 @@
   "7677cd21d53bf679": "Note for the developer (optional)",
   "4144a41b811094d4": "Why? The developer sees this.",
   "6b587fa84ffbb939": "Revoke access",
-  "939f1bc966ce85a1": "Change its bio and banner; the name and avatar come from SerikaCord",
   "9d3c642c9265913e": "The newest posts; feed=for_you gives them in the order people see",
   "aeaa9ec541d49a68": "Up to 50 posts and replies at once",
   "50197fdfa2f80137": "Who follows the bot; only for its own username",
@@ -12289,5 +12288,6 @@
   "c2e52c8de5174af5": "If your application is verified, its bot can use Toka right away. Otherwise open your application in the Developer Portal, go to Toka, and describe what the bot will do. Staff review these requests. Until yours is approved, these endpoints answer 403 with code 50001. After a no, you can ask again a week later.",
   "f7fae91573aa32d2": "You don't have to keep asking. Connect to the gateway as usual and add these intents; a bot with access then gets Toka's events next to its normal ones.",
   "947b095f11be13ac": "Approved bots can post, reply and read on Toka with their bot token. They can't like, repost, vote or follow. Verified apps have access without asking, until you revoke it.",
-  "2b664510bb339c96": "Automatic, because the app is verified"
+  "2b664510bb339c96": "Automatic, because the app is verified",
+  "3b79e365f3fe07d9": "Give it another bio or banner on Toka; without that they come from SerikaCord, like the name and avatar"
 }

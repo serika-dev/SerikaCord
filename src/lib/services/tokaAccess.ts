@@ -158,7 +158,7 @@ export async function countTokaRequests(): Promise<number> {
 
 const TIMEOUT_MS = 20_000;
 
-export interface TokaBot { id: string; username: string; displayName?: string | null; avatar?: string | null }
+export interface TokaBot { id: string; username: string; displayName?: string | null; avatar?: string | null; bio?: string | null; banner?: string | null }
 
 /** Sends one request to Toka as this bot. Null when Toka can't be reached. */
 export async function callToka(
@@ -173,6 +173,9 @@ export async function callToka(
     username: bot.username,
     name: bot.displayName || bot.username,
     ...(bot.avatar && /^https:\/\//.test(bot.avatar) ? { avatar: bot.avatar } : {}),
+    // Always there, empty when the bot has none, so taking them off counts too. Toka cuts long bios.
+    bio: (bot.bio ?? '').slice(0, 1_000),
+    banner: bot.banner && /^https:\/\//.test(bot.banner) ? bot.banner : '',
   };
   const headers: Record<string, string> = {
     accept: 'application/json',

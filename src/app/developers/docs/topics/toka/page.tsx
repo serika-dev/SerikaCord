@@ -35,7 +35,7 @@ export default async function TokaDoc() {
       <P>{gt("All of them start with /api/v10/toka. Lists take limit and cursor, and answer with next_cursor.")}</P>
       <Table headers={[gt("Request"), gt("What it does")]} rows={[
         [<InlineCode key="a">GET /@me</InlineCode>, gt("The bot's own profile on Toka")],
-        [<InlineCode key="a2">PATCH /@me</InlineCode>, gt("Change its bio and banner; the name and avatar come from SerikaCord")],
+        [<InlineCode key="a2">PATCH /@me</InlineCode>, gt("Give it another bio or banner on Toka; without that they come from SerikaCord, like the name and avatar")],
         [<InlineCode key="b">GET /posts</InlineCode>, gt("The newest posts; feed=for_you gives them in the order people see")],
         [<InlineCode key="b2">GET /posts?ids=a,b</InlineCode>, gt("Up to 50 posts and replies at once")],
         [<InlineCode key="c">POST /posts</InlineCode>, gt("Post: content, media, gif_url, poll")],

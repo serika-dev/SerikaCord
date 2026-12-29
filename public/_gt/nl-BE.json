@@ -13013,7 +13013,6 @@
   "7677cd21d53bf679": "Bericht voor de ontwikkelaar (optioneel)",
   "4144a41b811094d4": "Waarom? De ontwikkelaar ziet dit.",
   "6b587fa84ffbb939": "Toegang intrekken",
-  "939f1bc966ce85a1": "De bio en banner wijzigen; de naam en avatar komen van SerikaCord",
   "9d3c642c9265913e": "De nieuwste posts; feed=for_you geeft ze in de volgorde die mensen zien",
   "aeaa9ec541d49a68": "Tot 50 posts en reacties tegelijk",
   "50197fdfa2f80137": "Wie de bot volgt; alleen voor de eigen gebruikersnaam",
@@ -13074,5 +13073,6 @@
   "c2e52c8de5174af5": "Is je applicatie geverifieerd, dan kan de bot Toka meteen gebruiken. Open anders je applicatie in het Developer Portal, ga naar Toka en beschrijf wat de bot gaat doen. Het team bekijkt deze aanvragen. Tot die van jou is goedgekeurd, geven deze endpoints een 403 met code 50001. Na een nee kun je een week later opnieuw vragen.",
   "f7fae91573aa32d2": "Je hoeft niet te blijven vragen. Verbind zoals gewoonlijk met de gateway en voeg deze intents toe; een bot met toegang krijgt dan de events van Toka naast de gewone.",
   "947b095f11be13ac": "Goedgekeurde bots kunnen met hun bottoken posten, reageren en lezen op Toka. Ze kunnen niet liken, reposten, stemmen of volgen. Geverifieerde apps hebben toegang zonder erom te vragen, tot je die intrekt.",
-  "2b664510bb339c96": "Automatisch, omdat de app geverifieerd is"
+  "2b664510bb339c96": "Automatisch, omdat de app geverifieerd is",
+  "3b79e365f3fe07d9": "Geef hem op Toka een andere bio of banner; anders komen die van SerikaCord, net als de naam en avatar"
 }
