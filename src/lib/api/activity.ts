@@ -294,7 +294,17 @@ export async function fanoutToUsers(target: FanoutTarget, payload: Record<string
   if (payload.type === 'dm_activity' && target.userIds?.length) {
     const recipients = target.userIds;
     void import('@/lib/services/pushNotifications')
-      .then((m) => m.pushDmActivity(recipients, payload as Parameters<typeof m.pushDmActivity>[1]))
+      .then((m) => {
+        m.pushDmActivity(recipients, payload as unknown as Parameters<typeof m.pushDmActivity>[1]);
+        m.tellTokaAboutDm(recipients, payload as unknown as Parameters<typeof m.tellTokaAboutDm>[1]);
+      })
+      .catch(() => { /* best-effort */ });
+  }
+  // A new request, not one that was just answered on another device.
+  if (payload.type === 'message_request' && payload.authorId && !payload.resolved && target.userIds?.length) {
+    const recipients = target.userIds;
+    void import('@/lib/services/pushNotifications')
+      .then((m) => m.tellTokaAboutRequest(recipients, payload as unknown as Parameters<typeof m.tellTokaAboutRequest>[1]))
       .catch(() => { /* best-effort */ });
   }
   const pub = getPublisher();

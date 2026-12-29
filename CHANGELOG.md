@@ -9,6 +9,7 @@
 ### Features
 
 - **Bots can use Toka** — bot owners can ask for Toka access in the Developer Portal. Verified apps have it automatically. Once staff approve it, the bot can post, reply and read on Toka with its normal bot token (`/api/v10/toka`, see the docs). With the new `TOKA_ACTIVITY` and `TOKA_POSTS` intents it hears over the gateway when someone mentions, answers, quotes, likes, reposts or follows it, and about new posts. Its banner and its application's description, as bio, come along from SerikaCord, and changes show up on Toka within a few minutes.
+- **Messages reach phones that only have Toka** — someone with Toka on their phone and not SerikaCord now gets a notification for a DM, under the same rules as ours (mutes, Do Not Disturb, `@silent`, previews off). A message request is announced there once, without its text.
 
 ### Changes
 

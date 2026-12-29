@@ -27,6 +27,7 @@ import {
 import type { MentionNames } from '@/lib/chat/mentionText';
 import { decideMessageAlert, resolveNotification } from '@/lib/notifications/levels';
 import { isDoNotDisturb } from '@/lib/notifications/dnd';
+import { sendMessageToToka, tokaTakesMessages, withTokaPhone } from '@/lib/services/tokaMessages';
 
 const table = schema.pushDevices;
 const MAX_DEVICES_PER_USER = 10;
@@ -505,8 +506,27 @@ async function previewsOffFor(userIds: string[]): Promise<Set<string>> {
   return out;
 }
 
-/** A DM (or group DM) message: push the recipients who aren't in the app. */
-export function pushDmActivity(recipientIds: string[], event: {
+/** Whether this person's own settings (mutes, levels) let a DM make a notification. */
+async function wantsDmAlert(userId: string, channelId: string): Promise<boolean> {
+  const { getNotificationSettings } = await import('@/lib/services/notificationSettings');
+  const doc = await getNotificationSettings(userId).catch(() => null);
+  if (!doc) return true;
+  const resolved = resolveNotification({ doc, channelId, isDM: true });
+  return decideMessageAlert({ resolved, isDM: true, mentionedDirectly: false, mentionedEveryone: false, mentionedRole: false }).notify;
+}
+
+/** What a DM's notification says, and its picture. */
+async function dmBody(event: DmPushEvent) {
+  const media = !event.encrypted && (event.hasAttachments || event.hasSticker) ? await loadMessageMedia(event.messageId) : { label: '', image: null };
+  const text = event.encrypted ? '' : pushPreview(event.preview, undefined, event.mentionNames);
+  const body = event.encrypted
+    ? ENCRYPTED_MESSAGE_BODY
+    : previewWithMedia(text, media.label) ||
+      (event.hasAttachments ? FALLBACK_ATTACHMENT : event.hasSticker ? FALLBACK_STICKER : FALLBACK_NEW_MESSAGE);
+  return { body, media };
+}
+
+export interface DmPushEvent {
   channelId: string;
   messageId?: string;
   authorId: string;
@@ -532,7 +552,10 @@ export function pushDmActivity(recipientIds: string[], event: {
    * themselves (protocol 3); everyone else gets "New encrypted message".
    */
   e2ee?: unknown;
-}): void {
+}
+
+/** A DM (or group DM) message: push the recipients who aren't in the app. */
+export function pushDmActivity(recipientIds: string[], event: DmPushEvent): void {
   if (event.isCall || event.isSystem || event.silent || !isPushConfigured()) return;
   const others = [...new Set(recipientIds)].filter((id) => id && id !== event.authorId);
   if (others.length === 0) return;
@@ -541,28 +564,14 @@ export function pushDmActivity(recipientIds: string[], event: {
     if (devices.size === 0) return;
     const targets = await filterInactive([...devices.keys()], { messages: true });
     if (targets.length === 0) return;
-    const { getNotificationSettings } = await import('@/lib/services/notificationSettings');
     const group = event.group?.channelId ? event.group : null;
     const base = group ? `/dm/group/${group.channelId}` : `/dm/${event.authorId}`;
     const route = event.messageId ? `${base}?jump=${encodeURIComponent(event.messageId)}` : base;
-    const media = !event.encrypted && (event.hasAttachments || event.hasSticker) ? await loadMessageMedia(event.messageId) : { label: '', image: null };
-    const text = event.encrypted ? '' : pushPreview(event.preview, undefined, event.mentionNames);
-    const body = event.encrypted
-      ? ENCRYPTED_MESSAGE_BODY
-      : previewWithMedia(text, media.label) ||
-        (event.hasAttachments ? FALLBACK_ATTACHMENT : event.hasSticker ? FALLBACK_STICKER : FALLBACK_NEW_MESSAGE);
+    const { body, media } = await dmBody(event);
     const authorName = event.authorName || FALLBACK_NEW_MESSAGE;
     const tokens: PushDevice[] = [];
     const pushed: string[] = [];
-    for (const userId of targets) {
-      const doc = await getNotificationSettings(userId).catch(() => null);
-      if (doc) {
-        const resolved = resolveNotification({ doc, channelId: event.channelId, isDM: true });
-        const alert = decideMessageAlert({ resolved, isDM: true, mentionedDirectly: false, mentionedEveryone: false, mentionedRole: false });
-        if (!alert.notify) continue;
-      }
-      pushed.push(userId);
-    }
+    for (const userId of targets) if (await wantsDmAlert(userId, event.channelId)) pushed.push(userId);
     // Encrypted previews only for people who show message previews in
     // notifications (Settings → Notifications): the others' phones get no
     // ciphertext to decrypt, just "New encrypted message".
@@ -601,6 +610,56 @@ export function pushDmActivity(recipientIds: string[], event: {
       await sendToDevices(noPreview, { ...payload, rich: { ...payload.rich, e2ee: undefined } });
     }
     await markShown(pushed, event.channelId);
+  });
+}
+
+/**
+ * People who use Toka's app but not ours: Toka shows their DMs, so it can also
+ * notify their phone. Same rules as our own pushes, and only for who has no
+ * phone with our app, so nobody hears a message twice.
+ */
+export function tellTokaAboutDm(recipientIds: string[], event: DmPushEvent): void {
+  if (event.isCall || event.isSystem || event.silent || !tokaTakesMessages()) return;
+  const others = withTokaPhone(recipientIds, event.authorId);
+  if (others.length === 0) return;
+  run(async () => {
+    const devices = await devicesFor(others);
+    const targets = await filterInactive(others.filter((id) => !devices.has(normalizeId(id))), { messages: true });
+    const to: string[] = [];
+    for (const userId of targets) if (await wantsDmAlert(userId, event.channelId)) to.push(userId);
+    if (to.length === 0) return;
+    const group = event.group?.channelId ? event.group : null;
+    const message = {
+      kind: 'message' as const,
+      from: { id: event.authorId, name: event.authorName || 'Someone', avatar: pushImage(event.authorAvatar, AVATAR_PX) },
+      channelId: event.channelId,
+      group: group ? { name: group.name, avatar: pushImage(group.icon, AVATAR_PX) } : null,
+    };
+    // Who turned message previews off gets no text, on Toka either.
+    const quiet = await previewsOffFor(to);
+    const open = to.filter((id) => !quiet.has(normalizeId(id)));
+    const { body } = await dmBody(event);
+    if (open.length) await sendMessageToToka({ ...message, to: open, text: body });
+    if (quiet.size) await sendMessageToToka({ ...message, to: to.filter((id) => quiet.has(normalizeId(id))), text: FALLBACK_NEW_MESSAGE });
+  });
+}
+
+/** Somebody new wrote. We stay silent about requests; Toka says so once per chat, without what they wrote. */
+export function tellTokaAboutRequest(recipientIds: string[], event: { channelId: string; authorId: string; authorName?: string }): void {
+  if (!tokaTakesMessages()) return;
+  const others = withTokaPhone(recipientIds, event.authorId);
+  if (others.length === 0) return;
+  run(async () => {
+    const to = await filterInactive(others, { messages: true });
+    if (to.length === 0) return;
+    const [author] = await db.select({ avatar: schema.users.avatar }).from(schema.users).where(eq(schema.users.id, normalizeId(event.authorId))).limit(1).catch(() => []);
+    await sendMessageToToka({
+      kind: 'request',
+      to,
+      from: { id: event.authorId, name: event.authorName || 'Someone', avatar: pushImage(author?.avatar, AVATAR_PX) },
+      channelId: event.channelId,
+      group: null,
+    });
   });
 }
 
