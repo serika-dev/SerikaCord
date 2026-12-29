@@ -40,7 +40,7 @@ export const tokaBotRoutes = new Elysia()
       payload.append('files', file, (file as File).name || 'file');
     }
 
-    const res = await callToka(auth.botUser, target, payload);
+    const res = await callToka({ ...auth.botUser, about: auth.app.description }, target, payload);
     if (!res) return answer(503, { code: 0, message: 'Toka is unavailable right now. Try again later.' });
     if (res.status >= 400) {
       const e = tokaError(res.status, res.body);

@@ -158,7 +158,7 @@ export async function countTokaRequests(): Promise<number> {
 
 const TIMEOUT_MS = 20_000;
 
-export interface TokaBot { id: string; username: string; displayName?: string | null; avatar?: string | null; bio?: string | null; banner?: string | null }
+export interface TokaBot { id: string; username: string; displayName?: string | null; avatar?: string | null; bio?: string | null; banner?: string | null; /** The application's description. */ about?: string | null }
 
 /** What Toka shows of a bot. Bio and banner are always there, empty when it has none, so taking them off counts too. */
 export function tokaBotProfile(bot: TokaBot) {
@@ -168,19 +168,23 @@ export function tokaBotProfile(bot: TokaBot) {
     username: bot.username,
     name: bot.displayName || bot.username,
     ...(https(bot.avatar) ? { avatar: https(bot.avatar) } : {}),
-    // Toka cuts long bios.
-    bio: (bot.bio ?? '').slice(0, 1_000),
+    // A bot is described on its application, unless it has a bio of its own. Toka cuts long ones.
+    bio: (bot.bio?.trim() || bot.about?.trim() || '').slice(0, 1_000),
     banner: https(bot.banner),
   };
 }
 
 /** The profiles of every bot with access. Toka asks every few minutes, so a change here shows there by itself. */
 export async function tokaBotProfiles() {
-  const ids = await approvedTokaBots();
-  if (!ids.length) return [];
+  await ensureTokaAccessSchema();
+  const about = new Map(rowsOf(await db.execute(sql`
+    SELECT a.bot_id::text AS id, a.description ${FROM_APPS}
+    WHERE a.bot_id IS NOT NULL AND (t.status = 'approved' OR ${AUTOMATIC}) LIMIT 1000`))
+    .map((r) => [String(r.id).toLowerCase(), (r.description as string | null) ?? '']));
+  if (!about.size) return [];
   const { User } = await import('@/lib/models/User');
-  const found = await User.find({ id: { in: ids }, isBot: true });
-  return found.filter((u) => !u.isBanned).map((u) => tokaBotProfile(u as TokaBot));
+  const found = await User.find({ id: { in: [...about.keys()] }, isBot: true });
+  return found.filter((u) => !u.isBanned).map((u) => tokaBotProfile({ ...(u as TokaBot), about: about.get(u.id.toLowerCase()) }));
 }
 
 /** Sends one request to Toka as this bot. Null when Toka can't be reached. */
