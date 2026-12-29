@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Search,  ChevronLeft, Grid3X3, Tag as TagIcon, X, Flame, Star, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { useGifFavorites } from "@/hooks/useGifFavorites";
+import { refreshGifFavorites, useGifFavorites } from "@/hooks/useGifFavorites";
 import { useGT } from "gt-next";
 import { Loader } from "@/components/ui/Loader";
 
@@ -134,6 +134,7 @@ type HomeTab = "trending" | "tags" | "collections" | "favorites";
 export function GifPicker({ onGifSelect, className }: GifPickerProps) {
   const gt = useGT();
   const { favorites, removeFavorite, isReady: favoritesReady } = useGifFavorites();
+  useEffect(refreshGifFavorites, []);
   const [search, setSearch] = useState("");
   const [gifs, setGifs] = useState<Gif[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);

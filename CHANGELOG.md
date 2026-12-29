@@ -10,6 +10,8 @@
 
 ### Changes
 
+- **Favourite GIFs stay in step with Toka** — both apps share one list, and SerikaCord now reads it again when you open the GIF picker or come back to the tab.
+
 ### Bug Fixes
 
 ### Performance

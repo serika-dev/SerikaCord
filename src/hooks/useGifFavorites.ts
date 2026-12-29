@@ -58,6 +58,8 @@ let favorites: GifFavorite[] = [];
 let isReady = false;
 let loadedForAuth: boolean | null = null;
 let currentIsAuthenticated = false;
+let loadedAt = 0;
+let changedAt = 0;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -94,7 +96,7 @@ function setFavorites(next: GifFavorite[]) {
 async function loadFromApi(): Promise<GifFavorite[] | null> {
   try {
     const res = await fetch(`${API_BASE}/favorites`, { credentials: "include" });
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const data = await res.json();
     const apiFavs = data.favorites as Array<Record<string, unknown>>;
     if (!Array.isArray(apiFavs)) return [];
@@ -125,6 +127,7 @@ function ensureLoaded(isAuthenticated: boolean) {
     return;
   }
 
+  loadedAt = Date.now();
   loadFromApi().then((apiFavs) => {
     if (loadedForAuth !== true) return;
     if (apiFavs === null) {
@@ -158,9 +161,32 @@ function ensureLoaded(isAuthenticated: boolean) {
   });
 }
 
+/**
+ * Toka shares this list, so it can change without this page. Reads it again when
+ * someone comes back to the tab or opens the picker. Leaves the list alone right
+ * after a change here, whose request may still be on its way.
+ */
+export function refreshGifFavorites() {
+  if (loadedForAuth !== true || !isReady || Date.now() - loadedAt < 10_000 || Date.now() - changedAt < 5_000) return;
+  loadedAt = Date.now();
+  const before = favorites;
+  loadFromApi().then((fresh) => {
+    if (!fresh || loadedForAuth !== true || favorites !== before) return;
+    if (fresh.length === before.length && fresh.every((f, i) => f.url === before[i].url)) return;
+    setFavorites(fresh);
+  });
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshGifFavorites();
+  });
+}
+
 function addFavoriteToStore(gif: { url: string; title?: string; source?: string }) {
   if (!gif.url) return;
   if (favorites.some((f) => f.url === gif.url)) return;
+  changedAt = Date.now();
   setFavorites([{ ...gif, addedAt: Date.now() }, ...favorites]);
   if (currentIsAuthenticated) {
     fetch(`${API_BASE}/favorites`, {
@@ -178,6 +204,7 @@ function addFavoriteToStore(gif: { url: string; title?: string; source?: string 
 
 function removeFavoriteFromStore(url: string) {
   const removed = favorites.find((f) => f.url === url);
+  changedAt = Date.now();
   setFavorites(favorites.filter((f) => f.url !== url));
   if (currentIsAuthenticated) {
     fetch(`${API_BASE}/favorites`, {
