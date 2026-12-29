@@ -160,6 +160,29 @@ const TIMEOUT_MS = 20_000;
 
 export interface TokaBot { id: string; username: string; displayName?: string | null; avatar?: string | null; bio?: string | null; banner?: string | null }
 
+/** What Toka shows of a bot. Bio and banner are always there, empty when it has none, so taking them off counts too. */
+export function tokaBotProfile(bot: TokaBot) {
+  const https = (url?: string | null) => (url && /^https:\/\//.test(url) ? url : '');
+  return {
+    id: bot.id,
+    username: bot.username,
+    name: bot.displayName || bot.username,
+    ...(https(bot.avatar) ? { avatar: https(bot.avatar) } : {}),
+    // Toka cuts long bios.
+    bio: (bot.bio ?? '').slice(0, 1_000),
+    banner: https(bot.banner),
+  };
+}
+
+/** The profiles of every bot with access. Toka asks every few minutes, so a change here shows there by itself. */
+export async function tokaBotProfiles() {
+  const ids = await approvedTokaBots();
+  if (!ids.length) return [];
+  const { User } = await import('@/lib/models/User');
+  const found = await User.find({ id: { in: ids }, isBot: true });
+  return found.filter((u) => !u.isBanned).map((u) => tokaBotProfile(u as TokaBot));
+}
+
 /** Sends one request to Toka as this bot. Null when Toka can't be reached. */
 export async function callToka(
   bot: TokaBot,
@@ -168,15 +191,7 @@ export async function callToka(
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ status: number; body: unknown } | null> {
   if (!config.TOKA_URL || !process.env.AUTH_INTERNAL_KEY && !process.env.AUTH_SERVICE_INTERNAL_KEY) return null;
-  const who = {
-    id: bot.id,
-    username: bot.username,
-    name: bot.displayName || bot.username,
-    ...(bot.avatar && /^https:\/\//.test(bot.avatar) ? { avatar: bot.avatar } : {}),
-    // Always there, empty when the bot has none, so taking them off counts too. Toka cuts long bios.
-    bio: (bot.bio ?? '').slice(0, 1_000),
-    banner: bot.banner && /^https:\/\//.test(bot.banner) ? bot.banner : '',
-  };
+  const who = tokaBotProfile(bot);
   const headers: Record<string, string> = {
     accept: 'application/json',
     'user-agent': 'SerikaCord-BotAPI',

@@ -549,6 +549,13 @@ const internalRoutes = new Elysia({ prefix: '/internal' })
     // Without anyone to hear it, Toka stops sending every post for a while.
     return { listening: bots.length > 0 };
   })
+  // Toka keeps its bots' name, avatar, bio and banner the same as here (Toka: src/lib/server/bot-profiles.ts).
+  .get('/toka-bots', async ({ headers, set }) => {
+    const { isValidServiceKey } = await import('@/lib/services/auth');
+    if (!isValidServiceKey(headers['x-service-key'])) { set.status = 401; return { error: 'Unauthorized' }; }
+    const { tokaBotProfiles } = await import('@/lib/services/tokaAccess');
+    return { bots: await tokaBotProfiles() };
+  })
   // Serika Accounts asks before giving someone a username: is there a bot or
   // system user here with that name (whatever its capitals)? People's own names
   // aren't told, accounts knows those.
