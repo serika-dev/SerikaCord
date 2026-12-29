@@ -22,8 +22,8 @@ export const CLOSE = {
   DISALLOWED_INTENTS: 4014,
 } as const;
 
-/** Highest intent bit Discord defines (DIRECT_MESSAGE_POLLS = 1 << 25). */
-export const ALL_INTENTS = (1 << 26) - 1;
+/** Every intent bit: Discord's up to DIRECT_MESSAGE_POLLS (1 << 25), then TOKA_ACTIVITY and TOKA_POSTS. */
+export const ALL_INTENTS = (1 << 28) - 1;
 /** Guilds per shard above which an unsharded IDENTIFY is refused (Discord: 2500). */
 export const MAX_GUILDS_PER_SHARD = 2500;
 /** Gateway payloads a client may send per window (Discord: 120 / 60 s). */

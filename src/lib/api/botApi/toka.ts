@@ -2,12 +2,15 @@
 // part of Discord's API. Works only for applications staff approved for it
 // (Developer Portal → Toka, Settings → Admin → Apps & Bots → Toka).
 //
+// Events (somebody answered the bot, a new post) come over the gateway:
+// src/lib/toka/events.ts.
+//
 // Mounted at the end of botApiRoutes, so the per-bot rate limits run here too.
 // Answers are raw Responses: Toka's ids are not SerikaCord ids and must not go
 // through the snowflake boundary. Routes and rules: src/lib/toka/access.ts,
 // docs: /developers/docs/topics/toka.
 import { Elysia } from 'elysia';
-import { fromToka, toTokaBody, tokaError, tokaTarget } from '@/lib/toka/access';
+import { fromToka, toTokaBody, toTokaProfile, tokaError, tokaTarget } from '@/lib/toka/access';
 
 const MAX_UPLOAD = 10 * 1024 * 1024;
 
@@ -28,6 +31,7 @@ export const tokaBotRoutes = new Elysia()
 
     let payload: Record<string, unknown> | FormData | null = null;
     if (target.body === 'json') payload = toTokaBody(body);
+    if (target.body === 'profile') payload = toTokaProfile(body);
     if (target.body === 'file') {
       const file = (body as { file?: unknown } | null)?.file;
       if (!(file instanceof Blob)) return answer(400, { code: 50035, message: 'Send the picture or video as multipart/form-data in "file"' });

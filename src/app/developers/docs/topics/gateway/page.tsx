@@ -180,6 +180,8 @@ GET https://api.serika.chat/api/v10/gateway/bot   (Authorization: Bot <token>)
         ["1 << 21", "AUTO_MODERATION_EXECUTION", "AUTO_MODERATION_ACTION_EXECUTION"],
         ["1 << 24", "GUILD_MESSAGE_POLLS", "MESSAGE_POLL_VOTE_ADD, MESSAGE_POLL_VOTE_REMOVE"],
         ["1 << 25", "DIRECT_MESSAGE_POLLS", "MESSAGE_POLL_VOTE_ADD, MESSAGE_POLL_VOTE_REMOVE (DMs)"],
+        ["1 << 26", "TOKA_ACTIVITY", "TOKA_MENTION_CREATE, TOKA_REPLY_CREATE, TOKA_QUOTE_CREATE, TOKA_LIKE_ADD, TOKA_REPOST_ADD, TOKA_FOLLOW_ADD (SerikaCord only)"],
+        ["1 << 27", "TOKA_POSTS", "TOKA_POST_CREATE, TOKA_POST_UPDATE, TOKA_POST_DELETE (SerikaCord only)"],
       ]} />
       <Callout type="warning" title={gt("Privileged Intents")}>
         <InlineCode>GUILD_PRESENCES</InlineCode>, <InlineCode>GUILD_MEMBERS</InlineCode>, {gt("and")}{" "}

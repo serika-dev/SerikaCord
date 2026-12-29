@@ -26,7 +26,7 @@ describe("IDENTIFY validation", () => {
   test("token, intents and shard", () => {
     expect(parseIdentify({ token: "Bot abc", intents: 513 })).toEqual({ ok: true, value: { token: "abc", intents: 513, shard: null, largeThreshold: undefined, presence: undefined } });
     expect(parseIdentify({ intents: 1 })).toMatchObject({ ok: false, close: CLOSE.AUTHENTICATION_FAILED });
-    expect(parseIdentify({ token: "x", intents: 1 << 27 })).toMatchObject({ ok: false, close: CLOSE.INVALID_INTENTS });
+    expect(parseIdentify({ token: "x", intents: 1 << 28 })).toMatchObject({ ok: false, close: CLOSE.INVALID_INTENTS });
     expect(parseIdentify({ token: "x", intents: -1 })).toMatchObject({ ok: false, close: CLOSE.INVALID_INTENTS });
     expect(parseIdentify({ token: "x", intents: 1.5 })).toMatchObject({ ok: false, close: CLOSE.INVALID_INTENTS });
     expect(parseIdentify({ token: "x", intents: 1, shard: [1, 2] })).toMatchObject({ ok: true, value: { shard: [1, 2] } });

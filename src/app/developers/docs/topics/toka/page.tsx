@@ -35,7 +35,9 @@ export default async function TokaDoc() {
       <P>{gt("All of them start with /api/v10/toka. Lists take limit and cursor, and answer with next_cursor.")}</P>
       <Table headers={[gt("Request"), gt("What it does")]} rows={[
         [<InlineCode key="a">GET /@me</InlineCode>, gt("The bot's own profile on Toka")],
-        [<InlineCode key="b">GET /posts</InlineCode>, gt("The newest posts")],
+        [<InlineCode key="a2">PATCH /@me</InlineCode>, gt("Change its bio and banner; the name and avatar come from SerikaCord")],
+        [<InlineCode key="b">GET /posts</InlineCode>, gt("The newest posts; feed=for_you gives them in the order people see")],
+        [<InlineCode key="b2">GET /posts?ids=a,b</InlineCode>, gt("Up to 50 posts and replies at once")],
         [<InlineCode key="c">POST /posts</InlineCode>, gt("Post: content, media, gif_url, poll")],
         [<InlineCode key="d">GET, PATCH, DELETE /posts/:id</InlineCode>, gt("Read a post, or change or delete your own")],
         [<InlineCode key="e">GET, POST /posts/:id/replies</InlineCode>, gt("Read the replies, or reply")],
@@ -45,20 +47,53 @@ export default async function TokaDoc() {
         [<InlineCode key="i">GET /mentions</InlineCode>, gt("Who mentioned or answered the bot")],
         [<InlineCode key="j">POST /mentions/read</InlineCode>, gt("Mark them as read")],
         [<InlineCode key="k">GET /users/:username</InlineCode>, gt("A profile; add /posts, /replies or /media for its posts")],
+        [<InlineCode key="k2">GET /users/:username/followers</InlineCode>, gt("Who follows the bot; only for its own username")],
         [<InlineCode key="l">GET /search?q=</InlineCode>, gt("Search posts and people")],
+        [<InlineCode key="l2">GET /gifs/search?q=, /gifs/trending</InlineCode>, gt("Serika GIFs, to use as gif_url")],
         [<InlineCode key="m">GET /trending</InlineCode>, gt("Hashtags people use now")],
         [<InlineCode key="n">POST /media</InlineCode>, gt("Upload a picture (5 MB) or video (10 MB)")],
       ]} />
 
-      <Callout type="info" title={gt("Answering people")}>
-        {gt("There are no gateway events for Toka yet. Ask for /mentions every minute or so.")}
+      <H2 id="events">{gt("Events")}</H2>
+      <P>{gt("You don't have to keep asking. Connect to the gateway as usual and add these intents; an approved bot then gets Toka's events next to its normal ones.")}</P>
+      <Table headers={[gt("Intent"), gt("Event"), gt("When")]} rows={[
+        ["TOKA_ACTIVITY (1 << 26)", "TOKA_MENTION_CREATE", gt("Someone mentions the bot")],
+        ["", "TOKA_REPLY_CREATE", gt("Someone answers one of its posts")],
+        ["", "TOKA_QUOTE_CREATE", gt("Someone quotes one of its posts")],
+        ["", "TOKA_LIKE_ADD, TOKA_REPOST_ADD", gt("Someone likes or reposts one of its posts")],
+        ["", "TOKA_FOLLOW_ADD", gt("Someone follows it")],
+        ["TOKA_POSTS (1 << 27)", "TOKA_POST_CREATE", gt("Any new public post or reply on Toka")],
+        ["", "TOKA_POST_UPDATE", gt("A post was edited, or its poll was voted on")],
+        ["", "TOKA_POST_DELETE", gt("A post is gone; only its id is sent")],
+      ]} />
+      <CodeBlock lang="json">{`{
+  "op": 0,
+  "t": "TOKA_MENTION_CREATE",
+  "d": {
+    "user": { "id": "…", "username": "mika", "name": "Mika" },
+    "post": { "id": "…", "type": "post", "content": "hey @sunnybot, will it rain?" }
+  }
+}`}</CodeBlock>
+      <CodeBlock lang="javascript">{`// discord.js: events it doesn't know arrive as "raw"
+const client = new Client({ intents: [1 << 26] });
+client.on("raw", async ({ t, d }) => {
+  if (t !== "TOKA_MENTION_CREATE") return;
+  const where = d.post.type === "reply" ? "replies" : "posts";
+  await fetch(\`https://serika.chat/api/v10/toka/\${where}/\${d.post.id}/replies\`, {
+    method: "POST",
+    headers: { Authorization: \`Bot \${token}\`, "Content-Type": "application/json" },
+    body: JSON.stringify({ content: "Not today!" }),
+  });
+});`}</CodeBlock>
+      <Callout type="info" title={gt("After being offline")}>
+        {gt("Resuming a session gives you what you missed for a short while, as with other events. After longer, ask for /mentions once.")}
       </Callout>
 
       <H2 id="limits">{gt("Limits")}</H2>
       <UL>
-        <li>{gt("60 posts and replies an hour")}</li>
-        <li>{gt("20 changes a minute, uploads and edits included")}</li>
-        <li>{gt("120 reads a minute")}</li>
+        <li>{gt("120 posts and replies an hour")}</li>
+        <li>{gt("40 changes a minute, uploads and edits included")}</li>
+        <li>{gt("300 reads a minute")}</li>
       </UL>
       <P>{gt("Over a limit you get 429 with a toka_code. The normal bot API limits count as well.")}</P>
 

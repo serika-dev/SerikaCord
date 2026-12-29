@@ -7,7 +7,8 @@
  * when the bot is in the dispatch's `audience` (the DM's recipients, resolved
  * by the emitter), when the channel is one of the bot's DMs known at IDENTIFY,
  * or when the dispatch is explicitly targeted at the bot. A guild-less
- * dispatch without a channel id reaches nobody unless targeted.
+ * dispatch without a channel id reaches nobody unless targeted; Toka's events
+ * (TOKA_*), which belong to no channel, need the bot in their audience.
  */
 import { INTENT } from './intents';
 
@@ -88,6 +89,8 @@ export function routeDecision(s: RoutingSession, dispatch: RoutableDispatch): Ro
 
   // Guild-less (DM / group DM) dispatch.
   if (dispatch.targetBotId) return { deliver: true };
+  // The audience check above already proved it's for this bot.
+  if (dispatch.t.startsWith('TOKA_') && dispatch.audience) return { deliver: true };
   const channelId = typeof d.channel_id === 'string' ? d.channel_id : null;
   if (!channelId) return NO;
   if (dispatch.audience) {

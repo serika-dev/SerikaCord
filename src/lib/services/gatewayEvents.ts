@@ -43,6 +43,9 @@ export const Intents = {
   AUTO_MODERATION_EXECUTION: 1 << 21,
   GUILD_MESSAGE_POLLS: 1 << 24,
   DIRECT_MESSAGE_POLLS: 1 << 25,
+  // Serika's own (src/lib/toka/events.ts): what happens to the bot on Toka, and every post there.
+  TOKA_ACTIVITY: 1 << 26,
+  TOKA_POSTS: 1 << 27,
 } as const;
 
 export interface GatewayDispatch {
@@ -1306,4 +1309,13 @@ export function emitVoiceChannelEffectSend(opts: {
       sound_volume: opts.soundVolume,
     },
   }, opts.channelId);
+}
+
+/**
+ * Something that happened on Toka, for the bots in `botIds` (they're approved
+ * for it, src/lib/services/tokaAccess.ts) that asked for `intent`.
+ */
+export function emitTokaEvent(t: string, intent: number, botIds: string[], d: unknown) {
+  if (!botIds.length) return Promise.resolve();
+  return publish({ t, guildId: null, intent, audience: botIds, d });
 }

@@ -534,6 +534,21 @@ const rateLimitPlugin = new Elysia({ name: 'rateLimit' })
 
 // Internal service routes (communication from accounts.serika.dev)
 const internalRoutes = new Elysia({ prefix: '/internal' })
+  // What happened on Toka, for bots (Toka: src/lib/server/bot-events.ts). Goes out
+  // over the gateway to bots that are approved for Toka and asked for it.
+  .post('/toka-events', async ({ headers, body, set }) => {
+    const { isValidServiceKey } = await import('@/lib/services/auth');
+    if (!isValidServiceKey(headers['x-service-key'])) { set.status = 401; return { error: 'Unauthorized' }; }
+    const { readTokaEvents } = await import('@/lib/toka/events');
+    const { approvedTokaBots } = await import('@/lib/services/tokaAccess');
+    const { emitTokaEvent } = await import('@/lib/services/gatewayEvents');
+    const bots = await approvedTokaBots();
+    for (const e of readTokaEvents(body)) {
+      await emitTokaEvent(e.t, e.intent, e.to ? bots.filter((id) => id === e.to) : bots, e.d);
+    }
+    // Without anyone to hear it, Toka stops sending every post for a while.
+    return { listening: bots.length > 0 };
+  })
   // Serika Accounts asks before giving someone a username: is there a bot or
   // system user here with that name (whatever its capitals)? People's own names
   // aren't told, accounts knows those.

@@ -66,7 +66,7 @@ export function planTokaDecision(current: Pick<TokaAccess, 'status'> | null, act
 const POST_ID = /^[0-9a-f]{24}$/;
 const USERNAME = /^[A-Za-z0-9_.-]{1,40}$/;
 
-export type TokaTarget = { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query: string; body: 'none' | 'json' | 'file' };
+export type TokaTarget = { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; query: string; body: 'none' | 'json' | 'profile' | 'file' };
 
 const pick = (query: Record<string, string | undefined>, names: string[], extra: Record<string, string> = {}) => {
   const q = new URLSearchParams(extra);
@@ -86,22 +86,26 @@ export function tokaTarget(method: string, path: string, query: Record<string, s
   const to = (m: TokaTarget['method'], p: string, body: TokaTarget['body'] = 'none', q = ''): TokaTarget => ({ method: m, path: p, query: q, body });
   const page = ['cursor', 'limit'];
 
-  if (a === '@me' && !b) return method === 'GET' ? to('GET', '/api/bots/me') : null;
+  if (a === '@me' && !b) return method === 'GET' ? to('GET', '/api/bots/me') : method === 'PATCH' ? to('PATCH', '/api/profile/update', 'profile') : null;
   if (a === 'mentions' && !b) return method === 'GET' ? to('GET', '/api/notifications', 'none', pick(query, page)) : null;
   if (a === 'mentions' && b === 'read' && !c) return method === 'POST' ? to('PATCH', '/api/notifications') : null;
   if (a === 'trending' && !b) return method === 'GET' ? to('GET', '/api/trending') : null;
   if (a === 'search' && !b) return method === 'GET' ? to('GET', '/api/search', 'none', pick(query, ['q', 'type', 'limit'])) : null;
+  if (a === 'gifs' && (b === 'trending' || b === 'search') && !c) return method === 'GET' ? to('GET', `/api/gifs/${b}`, 'none', pick(query, ['q', 'cursor'])) : null;
   if (a === 'media' && !b) return method === 'POST' ? to('POST', '/api/upload', 'file') : null;
 
   if (a === 'users' && b && USERNAME.test(b)) {
     if (method !== 'GET') return null;
     if (!c) return to('GET', `/api/users/${b}`);
+    if (c === 'followers') return to('GET', `/api/bots/followers/${b}`, 'none', pick(query, page));
     const tab = { posts: 'tweets', replies: 'replies', media: 'media' }[c];
     return tab ? to('GET', `/api/users/${b}/${tab}`, 'none', pick(query, page)) : null;
   }
 
   if (a === 'posts' && !b) {
-    if (method === 'GET') return to('GET', '/api/tweets', 'none', pick(query, page, { feed: 'latest' }));
+    // Several at once by id, or a feed: the newest, or in For you's order.
+    if (method === 'GET' && query.ids) return to('GET', '/api/bots/posts', 'none', `?ids=${encodeURIComponent(query.ids.slice(0, 1300))}`);
+    if (method === 'GET') return to('GET', '/api/tweets', 'none', pick(query, page, { feed: query.feed === 'for_you' ? 'all' : 'latest' }));
     return method === 'POST' ? to('POST', '/api/tweets', 'json') : null;
   }
   if ((a === 'posts' || a === 'replies') && b && POST_ID.test(b)) {
@@ -132,6 +136,15 @@ export function toTokaBody(body: unknown): Json {
   if (isObject(b.poll)) {
     out.poll = { options: b.poll.options, ...(typeof b.poll.duration_hours === 'number' ? { durationMinutes: Math.round(b.poll.duration_hours * 60) } : {}) };
   }
+  return out;
+}
+
+/** What a bot can change of its Toka profile. Its name and avatar are SerikaCord's. */
+export function toTokaProfile(body: unknown): Json {
+  const b = isObject(body) ? body : {};
+  const out: Json = {};
+  if (typeof b.bio === 'string') out.bio = b.bio;
+  if (typeof b.banner === 'string' || b.banner === null) out.banner = b.banner;
   return out;
 }
 

@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { askAgainAt, fromToka, planTokaDecision, planTokaRequest, TOKA_COOLDOWN_MS, tokaError, tokaTarget, toTokaBody, type TokaAccess } from '../src/lib/toka/access';
+import { routeDecision } from '../src/lib/gateway/routing';
+import { ALL_INTENTS, parseIdentify } from '../src/lib/gateway/session';
+import { readTokaEvents, TOKA_EVENTS } from '../src/lib/toka/events';
+import { askAgainAt, fromToka, planTokaDecision, planTokaRequest, TOKA_COOLDOWN_MS, tokaError, tokaTarget, toTokaBody, toTokaProfile, type TokaAccess } from '../src/lib/toka/access';
 
 const NOW = Date.UTC(2026, 11, 29);
 const access = (status: TokaAccess['status'], reviewedAt: Date | null = null): TokaAccess => ({ status, purpose: 'x', requestedAt: new Date(NOW), reviewedAt, note: null });
@@ -54,6 +57,11 @@ describe('routes', () => {
     expect(at('GET', 'users/mika/posts')).toBe('GET /api/users/mika/tweets');
     expect(at('POST', 'mentions/read')).toBe('PATCH /api/notifications');
     expect(at('GET', '@me')).toBe('GET /api/bots/me');
+    expect(at('PATCH', '@me')).toBe('PATCH /api/profile/update');
+    expect(at('GET', 'posts', { ids: 'a,b&x=1' })).toBe('GET /api/bots/posts?ids=a%2Cb%26x%3D1');
+    expect(at('GET', 'posts', { feed: 'for_you' })).toBe('GET /api/tweets?feed=all');
+    expect(at('GET', 'users/bot/followers', { cursor: '50' })).toBe('GET /api/bots/followers/bot?cursor=50');
+    expect(at('GET', 'gifs/search', { q: 'cat' })).toBe('GET /api/gifs/search?q=cat');
   });
   test('and nothing else gets through', () => {
     for (const [m, p] of [['POST', `posts/${id}/like`], ['POST', 'users/mika'], ['GET', 'admin/users'], ['GET', 'users/..%2Fadmin'], ['GET', 'users/../admin'], ['GET', 'posts/../../admin'], ['DELETE', 'posts'], ['POST', `replies/${id}/quotes`], ['GET', `posts/${id}/replies/more`], ['GET', '']] as const) {
@@ -62,7 +70,36 @@ describe('routes', () => {
   });
 });
 
+describe('events', () => {
+  const session = (intents: number, botId = 'bot-1') => ({ botId, intents, guildIds: new Set<string>(), dmChannelIds: new Set<string>() });
+  const A = 1 << 26, P = 1 << 27;
+  test('only known events, and what is about one bot only with that bot', () => {
+    const post = { post: { _id: '1', kind: 'tweet' } };
+    expect(readTokaEvents({ events: [{ t: 'TOKA_MENTION_CREATE', to: 'BOT-1', d: post }, { t: 'TOKA_MENTION_CREATE', d: post }, { t: 'TOKA_POST_CREATE', d: post }, { t: 'MESSAGE_CREATE', to: 'bot-1', d: post }, { t: 'toString', d: post }, { t: 'TOKA_POST_CREATE' }, null] }))
+      .toEqual([{ t: 'TOKA_MENTION_CREATE', intent: A, to: 'bot-1', d: { post: { id: '1', type: 'post' } } }, { t: 'TOKA_POST_CREATE', intent: P, to: null, d: { post: { id: '1', type: 'post' } } }]);
+    expect(readTokaEvents(null)).toEqual([]);
+    expect(readTokaEvents({ events: Array(500).fill({ t: 'TOKA_POST_DELETE', d: { id: '1' } }) }).length).toBe(100);
+  });
+  test('reach bots that are approved and asked', () => {
+    const d = { t: 'TOKA_POST_CREATE', guildId: null, intent: P, audience: ['bot-1'], d: {} };
+    expect(routeDecision(session(P), d).deliver).toBe(true);
+    expect(routeDecision(session(A), d).deliver).toBe(false);
+    expect(routeDecision(session(P, 'bot-2'), d).deliver).toBe(false);
+    // Without an audience, or for any other event without a channel, nobody.
+    expect(routeDecision(session(P), { ...d, audience: undefined }).deliver).toBe(false);
+    expect(routeDecision(session(P), { ...d, t: 'MESSAGE_CREATE' }).deliver).toBe(false);
+  });
+  test('the intents can be asked for, and nothing beyond them', () => {
+    for (const i of Object.values(TOKA_EVENTS)) expect(i & ALL_INTENTS).toBe(i);
+    expect(parseIdentify({ token: 'x', intents: A | P }).ok).toBe(true);
+    expect(parseIdentify({ token: 'x', intents: 1 << 28 }).ok).toBe(false);
+  });
+});
+
 describe('what goes in and out', () => {
+  test('a profile: only what is the bot’s to change here', () => {
+    expect(toTokaProfile({ bio: 'hi', banner: null, name: 'Serika', avatar: 'x', isVerified: true })).toEqual({ bio: 'hi', banner: null });
+  });
   test('a post, in Toka’s words, and nothing extra', () => {
     expect(toTokaBody({ content: 'hi', media: ['a', 1], gif_url: 'g', poll: { options: ['a', 'b'], duration_hours: 24 }, sensitive: true, userId: 'x' }))
       .toEqual({ content: 'hi', relatedMedia: ['a'], gifUrl: 'g', poll: { options: ['a', 'b'], durationMinutes: 1440 } });

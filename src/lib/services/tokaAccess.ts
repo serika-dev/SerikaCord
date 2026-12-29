@@ -68,6 +68,18 @@ export async function hasTokaAccess(appId: string): Promise<boolean> {
   return yes;
 }
 
+let bots: { ids: string[]; until: number } | null = null;
+/** Bot users of every approved application, for events. */
+export async function approvedTokaBots(): Promise<string[]> {
+  if (bots && bots.until > Date.now()) return bots.ids;
+  await ensureTokaAccessSchema();
+  const rows = rowsOf(await db.execute(sql`
+    SELECT a.bot_id::text AS id FROM toka_api_access t JOIN applications a ON a.id = t.application_id
+    WHERE t.status = 'approved' AND a.bot_id IS NOT NULL LIMIT 1000`));
+  bots = { ids: rows.map((r) => String(r.id).toLowerCase()), until: Date.now() + 15_000 };
+  return bots.ids;
+}
+
 /** Stores a request. False when another one got there first. */
 export async function requestTokaAccess(appId: string, userId: string, purpose: string): Promise<boolean> {
   await ensureTokaAccessSchema();
@@ -80,6 +92,7 @@ export async function requestTokaAccess(appId: string, userId: string, purpose: 
       WHERE toka_api_access.status IN ('rejected', 'revoked')
     RETURNING application_id`));
   approved.delete(appId);
+  bots = null;
   return rows.length > 0;
 }
 
@@ -90,6 +103,7 @@ export async function decideTokaAccess(appId: string, from: TokaStatus, to: Toka
     UPDATE toka_api_access SET status = ${to}, reviewed_by = ${staffId}, reviewed_at = now(), note = ${note}
     WHERE application_id = ${appId} AND status = ${from} RETURNING application_id`));
   approved.delete(appId);
+  bots = null;
   return rows.length > 0;
 }
 
@@ -133,12 +147,12 @@ export async function callToka(
     'x-service-key': config.ACCOUNTS_SERVICE_KEY,
     'x-serika-bot': Buffer.from(JSON.stringify(who)).toString('base64url'),
   };
-  if (target.body === 'json') headers['content-type'] = 'application/json';
+  if (target.body === 'json' || target.body === 'profile') headers['content-type'] = 'application/json';
   try {
     const res = await fetchImpl(`${config.TOKA_URL}${target.path}${target.query}`, {
       method: target.method,
       headers,
-      body: target.body === 'json' ? JSON.stringify(body ?? {}) : target.body === 'file' ? (body as FormData) : undefined,
+      body: target.body === 'json' || target.body === 'profile' ? JSON.stringify(body ?? {}) : target.body === 'file' ? (body as FormData) : undefined,
       // The key goes to Toka and nowhere else.
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
