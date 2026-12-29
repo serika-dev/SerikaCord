@@ -447,7 +447,7 @@ function VerificationTab({ version, onChanged }: { version: number; onChanged: (
   );
 }
 
-interface TokaRequest { app: StaffApp; status: TokaStatus; purpose: string; note: string | null; requestedAt: string; reviewedAt: string | null }
+interface TokaRequest { app: StaffApp; status: TokaStatus; purpose: string; note: string | null; requestedAt: string | null; reviewedAt: string | null; automatic: boolean }
 
 /** Bots whose owners asked to use Toka through the bot API. */
 function TokaTab({ version, onChanged }: { version: number; onChanged: () => void }) {
@@ -480,7 +480,7 @@ function TokaTab({ version, onChanged }: { version: number; onChanged: () => voi
   return (
     <div className="space-y-4">
       <p className="text-sm text-[var(--text-secondary)]">
-        {gt("Approved bots can post, reply and read on Toka with their bot token. They can't like, repost, vote or follow.")}
+        {gt("Approved bots can post, reply and read on Toka with their bot token. They can't like, repost, vote or follow. Verified apps have access without asking, until you revoke it.")}
       </p>
       <SettingsSubTabs<TokaStatus>
         variant="segmented"
@@ -506,9 +506,9 @@ function TokaTab({ version, onChanged }: { version: number; onChanged: () => voi
             return (
               <li key={r.app.id} className={cn(cardClass, "p-4")}>
                 <AppHeader app={r.app} />
-                <p className="mt-3 whitespace-pre-wrap rounded-md bg-[var(--bg-hover)] px-3 py-2 text-sm text-[var(--text-primary)]">{r.purpose}</p>
+                {r.purpose && <p className="mt-3 whitespace-pre-wrap rounded-md bg-[var(--bg-hover)] px-3 py-2 text-sm text-[var(--text-primary)]">{r.purpose}</p>}
                 <p className="mt-2 text-xs text-[var(--text-muted)]">
-                  {gt("Requested {date}", { date: new Date(r.requestedAt).toLocaleString(locale) })}
+                  {r.automatic ? gt("Automatic, because the app is verified") : r.requestedAt && gt("Requested {date}", { date: new Date(r.requestedAt).toLocaleString(locale) })}
                   {r.reviewedAt && <> · {gt("Reviewed {date}", { date: new Date(r.reviewedAt).toLocaleString(locale) })}</>}
                 </p>
                 {r.note && <p className="mt-2 text-sm text-[var(--text-secondary)]"><span className="font-semibold">{gt("Staff note:")}</span> {r.note}</p>}

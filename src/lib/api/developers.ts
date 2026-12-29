@@ -813,10 +813,10 @@ export const developerRoutes = new Elysia({ prefix: '/developers' })
   if ('error' in access) return access.error;
   const { getTokaAccess } = await import('@/lib/services/tokaAccess');
   const { askAgainAt } = await import('@/lib/toka/access');
-  const toka = await getTokaAccess(access.app.id);
+  const toka = await getTokaAccess(access.app);
   return {
     access: toka && {
-      status: toka.status, purpose: toka.purpose, requestedAt: toka.requestedAt.toISOString(),
+      status: toka.status, purpose: toka.purpose, requestedAt: toka.requestedAt?.toISOString() ?? null, automatic: toka.automatic,
       reviewedAt: toka.reviewedAt?.toISOString() ?? null, note: toka.note, askAgainAt: askAgainAt(toka)?.toISOString() ?? null,
     },
     isOwner: access.app.ownerId === access.user.id,
@@ -830,7 +830,7 @@ export const developerRoutes = new Elysia({ prefix: '/developers' })
   const { getTokaAccess, requestTokaAccess } = await import('@/lib/services/tokaAccess');
   const { planTokaRequest } = await import('@/lib/toka/access');
   const plan = planTokaRequest({
-    isOwner: app.ownerId === user.id, hasBot: Boolean(app.botId), current: await getTokaAccess(app.id),
+    isOwner: app.ownerId === user.id, hasBot: Boolean(app.botId), current: await getTokaAccess(app),
     purpose: (body as { purpose?: unknown } | null)?.purpose,
   });
   if (!plan.ok) { set.status = plan.status; return { error: plan.error }; }

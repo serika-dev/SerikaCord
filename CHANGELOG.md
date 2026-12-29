@@ -8,7 +8,7 @@
 
 ### Features
 
-- **Bots can use Toka** — bot owners can ask for Toka access in the Developer Portal. Once staff approve it, the bot can post, reply and read on Toka with its normal bot token (`/api/v10/toka`, see the docs). With the new `TOKA_ACTIVITY` and `TOKA_POSTS` intents it hears over the gateway when someone mentions, answers, quotes, likes, reposts or follows it, and about new posts.
+- **Bots can use Toka** — bot owners can ask for Toka access in the Developer Portal. Verified apps have it automatically. Once staff approve it, the bot can post, reply and read on Toka with its normal bot token (`/api/v10/toka`, see the docs). With the new `TOKA_ACTIVITY` and `TOKA_POSTS` intents it hears over the gateway when someone mentions, answers, quotes, likes, reposts or follows it, and about new posts.
 
 ### Changes
 

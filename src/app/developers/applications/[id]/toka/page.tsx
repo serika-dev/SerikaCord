@@ -12,7 +12,8 @@ import { TOKA_LIMITS, type TokaStatus } from "@/lib/toka/access";
 interface Access {
   status: TokaStatus;
   purpose: string;
-  requestedAt: string;
+  requestedAt: string | null;
+  automatic: boolean;
   reviewedAt: string | null;
   note: string | null;
   askAgainAt: string | null;
@@ -83,7 +84,7 @@ export default function TokaPage() {
     <div className="max-w-3xl">
       <h1 className="text-xl font-bold">{gt("Toka")}</h1>
       <p className="mt-1 text-sm text-[#888]">
-        {gt("Let your bot post, reply and read on Toka with the token it already has. Staff look at every request first.")}{" "}
+        {gt("Let your bot post, reply and read on Toka with the token it already has. Verified apps can start right away. For other apps, staff look at the request first.")}{" "}
         <Link href="/developers/docs/topics/toka" className="text-[#a78bfa] hover:underline">{gt("Read the docs")}</Link>
       </p>
 
@@ -97,12 +98,16 @@ export default function TokaPage() {
               : gt("Your request was not approved")}
           </p>
           <p className="mt-1 text-sm text-[#888]">
-            {access.status === "pending" ? gt("Sent on {date}.", { date: day(access.requestedAt) }) : access.reviewedAt ? gt("Decided on {date}.", { date: day(access.reviewedAt) }) : null}
+            {access.automatic ? gt("Verified apps have access without asking.") : access.status === "pending" && access.requestedAt ? gt("Sent on {date}.", { date: day(access.requestedAt) }) : access.reviewedAt ? gt("Decided on {date}.", { date: day(access.reviewedAt) }) : null}
             {access.askAgainAt && <> {gt("You can ask again after {date}.", { date: day(access.askAgainAt) })}</>}
           </p>
           {access.note && <p className="mt-3 whitespace-pre-wrap rounded-lg bg-white/[0.04] px-3 py-2 text-sm">{access.note}</p>}
-          <p className="mt-4 text-xs font-semibold text-[#888]">{gt("What you told us")}</p>
-          <p className="mt-1 whitespace-pre-wrap text-sm text-white/80">{access.purpose}</p>
+          {access.purpose && (
+            <>
+              <p className="mt-4 text-xs font-semibold text-[#888]">{gt("What you told us")}</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-white/80">{access.purpose}</p>
+            </>
+          )}
         </section>
       )}
 

@@ -7,7 +7,8 @@ import { config } from '@/lib/config';
 import { db } from '@/lib/db/postgres';
 import { ensureSchema } from '@/lib/db/schemaGuard';
 import { BoundedMap } from '@/lib/utils/boundedMap';
-import type { TokaAccess, TokaStatus, TokaTarget } from '@/lib/toka/access';
+import { showsVerified } from '@/lib/appDirectory/listing';
+import { tokaAccessOf, type TokaAccess, type TokaStatus, type TokaTarget } from '@/lib/toka/access';
 
 const g = globalThis as unknown as { __tokaAccessSchema?: Promise<void> | null };
 
@@ -15,7 +16,7 @@ const g = globalThis as unknown as { __tokaAccessSchema?: Promise<void> | null }
 export function ensureTokaAccessSchema(): Promise<void> {
   g.__tokaAccessSchema ??= ensureSchema(
     'toka-access',
-    { tables: { toka_api_access: ['application_id', 'status', 'purpose', 'requested_by', 'requested_at', 'reviewed_by', 'reviewed_at', 'note'] } },
+    { tables: { toka_api_access: ['application_id', 'status', 'purpose', 'requested_by', 'requested_at', 'reviewed_by', 'reviewed_at', 'note', 'blocked'] } },
     async () => {
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS toka_api_access (
@@ -26,8 +27,11 @@ export function ensureTokaAccessSchema(): Promise<void> {
           requested_at timestamp NOT NULL DEFAULT now(),
           reviewed_by uuid,
           reviewed_at timestamp,
-          note text
+          note text,
+          blocked boolean NOT NULL DEFAULT false
         )`);
+      await db.execute(sql`ALTER TABLE toka_api_access ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false`);
+      await db.execute(sql`UPDATE toka_api_access SET blocked = true WHERE status = 'revoked' AND NOT blocked`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS toka_api_access_status_idx ON toka_api_access (status, requested_at)`);
     },
     { attempts: 3 },
@@ -45,37 +49,53 @@ const date = (v: unknown) => (v ? new Date(v as string | Date) : null);
 const toAccess = (r: Row): TokaAccess => ({
   status: String(r.status) as TokaStatus,
   purpose: String(r.purpose),
-  requestedAt: date(r.requested_at)!,
+  requestedAt: date(r.requested_at),
   reviewedAt: date(r.reviewed_at),
   note: (r.note as string | null) ?? null,
+  blocked: r.blocked === true,
+  automatic: false,
 });
 
-export async function getTokaAccess(appId: string): Promise<TokaAccess | null> {
+type App = { id: string; verified?: boolean | null; official?: boolean | null };
+
+/** The stored request or decision, whatever the app's verification says. */
+async function storedAccess(appId: string): Promise<TokaAccess | null> {
   await ensureTokaAccessSchema();
   const [row] = rowsOf(await db.execute(sql`SELECT * FROM toka_api_access WHERE application_id = ${appId}`));
   return row ? toAccess(row) : null;
 }
 
+export async function getTokaAccess(app: App): Promise<TokaAccess | null> {
+  return tokaAccessOf(await storedAccess(app.id), showsVerified(app));
+}
+
 // Every bot request asks; a revoked bot is out within this long on the other instance too.
 const APPROVED_TTL_MS = 30_000;
 const approved = new BoundedMap<string, { yes: boolean; until: number }>(5_000);
+// Verifying an app, or taking that back, counts at once.
+const cacheKey = (app: App) => `${app.id}:${showsVerified(app)}`;
+const forget = (appId: string) => { approved.delete(`${appId}:true`); approved.delete(`${appId}:false`); bots = null; };
 
-export async function hasTokaAccess(appId: string): Promise<boolean> {
-  const hit = approved.get(appId);
+export async function hasTokaAccess(app: App): Promise<boolean> {
+  const key = cacheKey(app), hit = approved.get(key);
   if (hit && hit.until > Date.now()) return hit.yes;
-  const yes = (await getTokaAccess(appId))?.status === 'approved';
-  approved.set(appId, { yes, until: Date.now() + (yes ? APPROVED_TTL_MS : 5_000) });
+  const yes = (await getTokaAccess(app))?.status === 'approved';
+  approved.set(key, { yes, until: Date.now() + (yes ? APPROVED_TTL_MS : 5_000) });
   return yes;
 }
 
+// tokaAccessOf() for lists.
+const AUTOMATIC = sql`(a.bot_id IS NOT NULL AND (a.verified IS TRUE OR a.official IS TRUE) AND t.blocked IS NOT TRUE AND t.status IS DISTINCT FROM 'approved')`;
+const FROM_APPS = sql`FROM applications a LEFT JOIN toka_api_access t ON t.application_id = a.id`;
+
 let bots: { ids: string[]; until: number } | null = null;
-/** Bot users of every approved application, for events. */
+/** Bot users of every application with access, for events. */
 export async function approvedTokaBots(): Promise<string[]> {
   if (bots && bots.until > Date.now()) return bots.ids;
   await ensureTokaAccessSchema();
   const rows = rowsOf(await db.execute(sql`
-    SELECT a.bot_id::text AS id FROM toka_api_access t JOIN applications a ON a.id = t.application_id
-    WHERE t.status = 'approved' AND a.bot_id IS NOT NULL LIMIT 1000`));
+    SELECT a.bot_id::text AS id ${FROM_APPS}
+    WHERE a.bot_id IS NOT NULL AND (t.status = 'approved' OR ${AUTOMATIC}) LIMIT 1000`));
   bots = { ids: rows.map((r) => String(r.id).toLowerCase()), until: Date.now() + 15_000 };
   return bots.ids;
 }
@@ -91,33 +111,46 @@ export async function requestTokaAccess(appId: string, userId: string, purpose: 
           reviewed_by = NULL, reviewed_at = NULL, note = NULL
       WHERE toka_api_access.status IN ('rejected', 'revoked')
     RETURNING application_id`));
-  approved.delete(appId);
-  bots = null;
+  forget(appId);
   return rows.length > 0;
 }
 
-/** Stores a decision, unless someone else changed it since it was read. */
-export async function decideTokaAccess(appId: string, from: TokaStatus, to: TokaStatus, staffId: string, note: string | null): Promise<boolean> {
+/**
+ * Stores a decision, unless someone else changed it since it was read. Taking
+ * access away blocks the app until staff approve it again, verified or not.
+ */
+export async function decideTokaAccess(app: App & { ownerId: string }, seen: TokaAccess, to: TokaStatus, staffId: string, note: string | null): Promise<boolean> {
   await ensureTokaAccessSchema();
-  const rows = rowsOf(await db.execute(sql`
-    UPDATE toka_api_access SET status = ${to}, reviewed_by = ${staffId}, reviewed_at = now(), note = ${note}
-    WHERE application_id = ${appId} AND status = ${from} RETURNING application_id`));
-  approved.delete(appId);
-  bots = null;
+  const blocked = to === 'revoked' ? sql`true` : to === 'approved' ? sql`false` : sql`toka_api_access.blocked`;
+  const rows = rowsOf(await db.execute(seen.automatic
+    // A verified app may never have asked, so there may be no row yet.
+    ? sql`
+      INSERT INTO toka_api_access (application_id, status, purpose, requested_by, reviewed_by, reviewed_at, note, blocked)
+      VALUES (${app.id}, ${to}, ${seen.purpose}, ${app.ownerId}, ${staffId}, now(), ${note}, ${to === 'revoked'})
+      ON CONFLICT (application_id) DO UPDATE
+        SET status = EXCLUDED.status, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = now(), note = EXCLUDED.note, blocked = EXCLUDED.blocked
+        WHERE toka_api_access.status IN ('pending', 'rejected') AND NOT toka_api_access.blocked
+      RETURNING application_id`
+    : sql`
+      UPDATE toka_api_access SET status = ${to}, reviewed_by = ${staffId}, reviewed_at = now(), note = ${note}, blocked = ${blocked}
+      WHERE application_id = ${app.id} AND status = ${seen.status} RETURNING application_id`));
+  forget(app.id);
   return rows.length > 0;
 }
 
 export async function listTokaAccess(status: TokaStatus): Promise<Array<TokaAccess & { appId: string }>> {
   await ensureTokaAccessSchema();
+  // Deleted applications keep their row; there is nothing left to decide.
   const rows = rowsOf(await db.execute(sql`
-    SELECT * FROM toka_api_access WHERE status = ${status}
-    ORDER BY ${status === 'pending' ? sql`requested_at ASC` : sql`reviewed_at DESC NULLS LAST`} LIMIT 100`));
-  return rows.map((r) => ({ ...toAccess(r), appId: String(r.application_id) }));
+    SELECT a.id AS app_id, ${AUTOMATIC} AS automatic, t.* ${FROM_APPS}
+    WHERE ${status === 'approved' ? sql`(t.status = 'approved' OR ${AUTOMATIC})` : sql`(t.status = ${status} AND NOT ${AUTOMATIC})`}
+    ORDER BY ${status === 'pending' ? sql`t.requested_at ASC` : sql`t.reviewed_at DESC NULLS LAST, a.name`} LIMIT 100`));
+  return rows.map((r) => ({ ...tokaAccessOf(r.status ? toAccess(r) : null, r.automatic === true)!, appId: String(r.app_id) }));
 }
 
 export async function countTokaRequests(): Promise<number> {
   await ensureTokaAccessSchema();
-  const [row] = rowsOf(await db.execute(sql`SELECT count(*)::int AS n FROM toka_api_access WHERE status = 'pending'`));
+  const [row] = rowsOf(await db.execute(sql`SELECT count(*)::int AS n ${FROM_APPS} WHERE t.status = 'pending' AND NOT ${AUTOMATIC}`));
   return Number(row?.n ?? 0);
 }
 

@@ -13,9 +13,20 @@ export const TOKA_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 export interface TokaAccess {
   status: TokaStatus;
   purpose: string;
-  requestedAt: Date;
+  /** Null when nobody asked: a verified app has access by itself. */
+  requestedAt: Date | null;
   reviewedAt: Date | null;
   note: string | null;
+  /** Staff took access away and didn't give it back. Being verified doesn't help then. */
+  blocked: boolean;
+  /** Has access because the app is verified, not because staff approved a request. */
+  automatic: boolean;
+}
+
+/** What an app may do now: verified apps have access without asking, unless staff took it away. */
+export function tokaAccessOf(stored: TokaAccess | null, verified: boolean): TokaAccess | null {
+  if (!verified || stored?.blocked || stored?.status === 'approved') return stored;
+  return { status: 'approved', purpose: stored?.purpose ?? '', requestedAt: stored?.requestedAt ?? null, reviewedAt: null, note: null, blocked: false, automatic: true };
 }
 
 export type Planned<T> = { ok: true; value: T } | { ok: false; status: number; error: string };

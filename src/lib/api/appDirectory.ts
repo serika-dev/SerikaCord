@@ -160,9 +160,8 @@ export const adminAppRoutes = new Elysia({ prefix: '/admin/apps' })
     const [list, waiting] = await Promise.all([listTokaAccess(status), countTokaRequests()]);
     const requests = await Promise.all(list.map(async (t) => ({
       app: await getAppForStaff(t.appId), status: t.status, purpose: t.purpose, note: t.note,
-      requestedAt: t.requestedAt.toISOString(), reviewedAt: t.reviewedAt?.toISOString() ?? null,
+      requestedAt: t.requestedAt?.toISOString() ?? null, reviewedAt: t.reviewedAt?.toISOString() ?? null, automatic: t.automatic,
     })));
-    // Deleted applications keep their row; there is nothing left to decide.
     return { requests: requests.filter((r) => r.app), waiting };
   })
 
@@ -204,14 +203,14 @@ export const adminAppRoutes = new Elysia({ prefix: '/admin/apps' })
     if (!isTokaDecision(b.action)) { set.status = 400; return { error: 'Unknown action' }; }
     const app = await Application.findById(params.appId);
     if (!app) { set.status = 404; return { error: 'Application not found' }; }
-    const current = await getTokaAccess(app.id);
+    const current = await getTokaAccess(app);
     const plan = planTokaDecision(current, b.action, b.reason);
     if (!plan.ok) { set.status = plan.status; return { error: plan.error }; }
-    if (!(await decideTokaAccess(app.id, current!.status, plan.value.status, auth.user.id, plan.value.note))) {
+    if (!(await decideTokaAccess(app, current!, plan.value.status, auth.user.id, plan.value.note))) {
       set.status = 409; return { error: 'Someone else just changed this. Reload the list.' };
     }
     await logAppAction(auth.user.id, app.id, {
-      op: `app_toka_${b.action}`, appName: app.name, ownerId: app.ownerId, botId: app.botId ?? null, previousStatus: current!.status,
+      op: `app_toka_${b.action}`, appName: app.name, ownerId: app.ownerId, botId: app.botId ?? null, previousStatus: current!.status, wasAutomatic: current!.automatic,
     }, plan.value.note);
     return { status: plan.value.status };
   })

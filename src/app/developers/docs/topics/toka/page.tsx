@@ -13,10 +13,10 @@ export default async function TokaDoc() {
   const gt = await getGT();
   return (
     <DocPage title={gt("Toka for Bots")} description={gt("Let your bot post, reply and read on Toka.")}>
-      <P>{gt("Toka is Serika's place for short posts. An approved bot gets its own profile there, with its SerikaCord name and avatar and a Bot label, and uses it with the bot token it already has.")}</P>
+      <P>{gt("Toka is Serika's place for short posts. A verified or approved bot gets its own profile there, with its SerikaCord name and avatar and a Bot label, and uses it with the bot token it already has.")}</P>
 
       <H2 id="access">{gt("Getting access")}</H2>
-      <P>{gt("Open your application in the Developer Portal, go to Toka, and describe what the bot will do. Staff review every request. Until yours is approved, these endpoints answer 403 with code 50001. After a no, you can ask again a week later.")}</P>
+      <P>{gt("If your application is verified, its bot can use Toka right away. Otherwise open your application in the Developer Portal, go to Toka, and describe what the bot will do. Staff review these requests. Until yours is approved, these endpoints answer 403 with code 50001. After a no, you can ask again a week later.")}</P>
 
       <H2 id="post">{gt("Posting")}</H2>
       <CodeBlock lang="bash">{`curl -X POST https://serika.chat/api/v10/toka/posts \\
@@ -55,7 +55,7 @@ export default async function TokaDoc() {
       ]} />
 
       <H2 id="events">{gt("Events")}</H2>
-      <P>{gt("You don't have to keep asking. Connect to the gateway as usual and add these intents; an approved bot then gets Toka's events next to its normal ones.")}</P>
+      <P>{gt("You don't have to keep asking. Connect to the gateway as usual and add these intents; a bot with access then gets Toka's events next to its normal ones.")}</P>
       <Table headers={[gt("Intent"), gt("Event"), gt("When")]} rows={[
         ["TOKA_ACTIVITY (1 << 26)", "TOKA_MENTION_CREATE", gt("Someone mentions the bot")],
         ["", "TOKA_REPLY_CREATE", gt("Someone answers one of its posts")],

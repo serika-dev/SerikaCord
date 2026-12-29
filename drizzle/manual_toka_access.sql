@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS toka_api_access (
   requested_at timestamp NOT NULL DEFAULT now(),
   reviewed_by uuid,
   reviewed_at timestamp,
-  note text
+  note text,
+  blocked boolean NOT NULL DEFAULT false
 );
+-- Access taken away by staff stays away, also from verified apps.
+ALTER TABLE toka_api_access ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
+UPDATE toka_api_access SET blocked = true WHERE status = 'revoked' AND NOT blocked;
 CREATE INDEX IF NOT EXISTS toka_api_access_status_idx ON toka_api_access (status, requested_at);

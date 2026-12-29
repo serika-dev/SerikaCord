@@ -2,10 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { routeDecision } from '../src/lib/gateway/routing';
 import { ALL_INTENTS, parseIdentify } from '../src/lib/gateway/session';
 import { readTokaEvents, TOKA_EVENTS } from '../src/lib/toka/events';
-import { askAgainAt, fromToka, planTokaDecision, planTokaRequest, TOKA_COOLDOWN_MS, tokaError, tokaTarget, toTokaBody, toTokaProfile, type TokaAccess } from '../src/lib/toka/access';
+import { askAgainAt, fromToka, planTokaDecision, planTokaRequest, TOKA_COOLDOWN_MS, tokaError, tokaTarget, toTokaBody, toTokaProfile, tokaAccessOf, type TokaAccess } from '../src/lib/toka/access';
 
 const NOW = Date.UTC(2026, 11, 29);
-const access = (status: TokaAccess['status'], reviewedAt: Date | null = null): TokaAccess => ({ status, purpose: 'x', requestedAt: new Date(NOW), reviewedAt, note: null });
+const access = (status: TokaAccess['status'], reviewedAt: Date | null = null): TokaAccess => ({ status, purpose: 'x', requestedAt: new Date(NOW), reviewedAt, note: null, blocked: status === 'revoked', automatic: false });
 const purpose = 'Posts the weather for Amsterdam every morning at eight.';
 const id = 'a'.repeat(24);
 
@@ -43,6 +43,23 @@ describe('deciding', () => {
     expect(planTokaDecision(access('approved'), 'reject', 'x')).toMatchObject({ status: 409 });
     expect(planTokaDecision(access('pending'), 'revoke', 'x')).toMatchObject({ status: 409 });
   });
+});
+
+describe('verified apps', () => {
+  test('have access without asking, also when a request is open or was refused', () => {
+    for (const stored of [null, access('pending'), access('rejected')]) expect(tokaAccessOf(stored, true)).toMatchObject({ status: 'approved', automatic: true });
+    expect(planTokaRequest({ isOwner: true, hasBot: true, current: tokaAccessOf(null, true), purpose }, NOW)).toMatchObject({ ok: false, status: 409 });
+  });
+  test('others still have to ask', () => {
+    expect(tokaAccessOf(null, false)).toBeNull();
+    expect(tokaAccessOf(access('pending'), false)).toMatchObject({ status: 'pending', automatic: false });
+  });
+  test('staff can take it away, and asking again doesn’t bring it back by itself', () => {
+    expect(planTokaDecision(tokaAccessOf(null, true), 'revoke', 'spam')).toMatchObject({ ok: true, value: { status: 'revoked' } });
+    expect(tokaAccessOf(access('revoked'), true)?.status).toBe('revoked');
+    expect(tokaAccessOf({ ...access('pending'), blocked: true }, true)?.status).toBe('pending');
+  });
+  test('an approval outlives the verification', () => expect(tokaAccessOf(access('approved'), false)).toMatchObject({ status: 'approved', automatic: false }));
 });
 
 describe('routes', () => {

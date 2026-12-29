@@ -1,5 +1,5 @@
 // Toka (toka.serika.dev) for bots: /api/v10/toka/*. A Serika extension, not
-// part of Discord's API. Works only for applications staff approved for it
+// part of Discord's API. Works for verified applications, and for those staff approved
 // (Developer Portal → Toka, Settings → Admin → Apps & Bots → Toka).
 //
 // Events (somebody answered the bot, a new post) come over the gateway:
@@ -23,7 +23,7 @@ export const tokaBotRoutes = new Elysia()
     const auth = await authenticateBot(headers);
     if (!auth) return answer(401, { code: 0, message: '401: Unauthorized' });
     const { callToka, hasTokaAccess } = await import('@/lib/services/tokaAccess');
-    if (!(await hasTokaAccess(auth.app.id))) {
+    if (!(await hasTokaAccess(auth.app))) {
       return answer(403, { code: 50001, message: 'This bot is not approved for Toka. Its owner can ask for access in the Developer Portal.' });
     }
     const target = tokaTarget(request.method, String((params as Record<string, string>)['*'] ?? ''), query as Record<string, string | undefined>);

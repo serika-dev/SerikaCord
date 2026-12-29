@@ -74,6 +74,7 @@ export default async function BotVerificationDoc() {
         <li>{gt("Your bot can join unlimited servers")}</li>
         <li>{gt("You'll have access to additional analytics in the Developer Portal")}</li>
         <li>{gt("Your bot will appear in the App Directory (if opted in)")}</li>
+        <li>{gt("Your bot can use Toka without asking for access")}</li>
         <li>{gt("You must maintain compliance — violations can result in losing verification")}</li>
       </UL>
 
