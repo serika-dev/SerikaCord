@@ -782,6 +782,8 @@ export async function persistDmMessage(
   prepared: PreparedDmSend,
   encryptedContent: string,
   userServerIds: string[],
+  /** A fixed id, for messages that must never be stored twice (serikaDm.ts). */
+  messageId?: string,
 ) {
   const { sanitizedContent, stickerData, attachments, replyTo } = prepared;
   // The author's customization (server tag) only shapes the payload: it runs
@@ -835,6 +837,7 @@ export async function persistDmMessage(
 
   const [message, referencedMessage, authorCustomization] = await Promise.all([
     Message.create({
+      ...(messageId ? { id: messageId } : {}),
       channelId: channel.id,
       authorId: user.id,
       content: prepared.e2ee ? '' : encryptedContent,
@@ -891,6 +894,88 @@ export async function persistDmMessage(
     .then(({ emitMessageCreate }) => emitMessageCreate({ id: message.id, channelId: channel.id, serverId: null }))
     .catch(() => {});
   return { message, messageData };
+}
+
+// Off the response path: DM lists, the sender's read marker and the
+// recipient's unread signal.
+// Realtime unread signal: fan out a dm_activity event through the activity
+// stream (always connected via /api/users/@me/activity) so the recipient
+// gets an instant unread badge even when they're viewing a server, not the
+// DM list. The DM SSE stream only fires while the DM list is open — without
+// this, DM unread badges don't appear until the user navigates to the DM list.
+export function announceDmSend(send: {
+  user: AuthUser;
+  recipientId: string;
+  channel: DmChannelRef;
+  message: IMessage;
+  prepared: PreparedDmSend;
+  isMessageRequest: Promise<boolean> | boolean;
+}): void {
+  const { user, recipientId, channel, message, prepared } = send;
+  void (async () => {
+    try {
+      const isMessageRequest = await send.isMessageRequest;
+
+      // A message request doesn't bump the recipient's DM list (it lives in
+      // Message Requests until accepted).
+      emitDmListUpdate(
+        isMessageRequest ? [user.id] : [user.id, recipientId],
+        {
+          type: 'dm:list:update',
+          channelId: channel.id,
+          recipientId: recipientId,
+          message: {
+            id: message.id,
+            content: prepared.e2ee ? ENCRYPTED_PREVIEW : prepared.sanitizedContent.slice(0, 180),
+            authorId: user.id,
+            createdAt: message.createdAt,
+            // Encrypted: the envelope, so DM lists can decrypt the preview on the device.
+            ...(prepared.e2ee ? { encrypted: true, e2ee: prepared.e2ee } : {}),
+          },
+        }
+      );
+
+      const { fanoutToUsers, ackOwnMessage } = await import('@/lib/api/activity');
+      const createdAtIso = message.createdAt instanceof Date ? message.createdAt.toISOString() : new Date(message.createdAt ?? Date.now()).toISOString();
+      // Sending reads the DM up to your message, on all your devices.
+      ackOwnMessage(user.id, channel.id, message.id, createdAtIso);
+      if (isMessageRequest) {
+        // No badge, sound or push for a request: just refresh the
+        // recipient's Message Requests count.
+        fanoutToUsers({ userIds: [recipientId] }, {
+          type: 'message_request',
+          channelId: channel.id,
+          authorId: user.id,
+          authorName: user.displayName || user.username,
+          createdAt: createdAtIso,
+        });
+        return;
+      }
+      const { lookupMentionNames } = await import('@/lib/services/mentionNames');
+      const mentionNames = await lookupMentionNames([prepared.sanitizedContent.slice(0, 120)]);
+      fanoutToUsers(
+        { userIds: [recipientId] },
+        {
+          type: 'dm_activity',
+          channelId: channel.id,
+          messageId: message.id,
+          authorId: user.id,
+          authorName: user.displayName || user.username,
+          authorAvatar: user.avatar ?? null,
+          // Short plaintext preview for the recipient's notification
+          // (none for end-to-end encrypted messages: their envelope instead,
+          // decrypted on the recipient's devices for the notification).
+          preview: prepared.sanitizedContent.slice(0, 120),
+          mentionNames,
+          ...(prepared.e2ee ? { encrypted: true, e2ee: prepared.e2ee } : {}),
+          hasAttachments: prepared.attachments.length > 0,
+          hasSticker: Boolean(prepared.stickerData),
+          createdAt: createdAtIso,
+          ...(prepared.silent ? { silent: true } : {}),
+        },
+      );
+    } catch { /* best-effort */ }
+  })();
 }
 
 /**
@@ -1846,77 +1931,7 @@ export const dmRoutes = new Elysia({ prefix: '/dms' })
     // Deliver everywhere: local SSE + cross-instance Redis fan-out (non-blocking).
     publishToDm(channel.id, { type: 'message', message: messageData });
 
-    // Off the response path: DM lists, the sender's read marker and the
-    // recipient's unread signal.
-    // Realtime unread signal: fan out a dm_activity event through the activity
-    // stream (always connected via /api/users/@me/activity) so the recipient
-    // gets an instant unread badge even when they're viewing a server, not the
-    // DM list. The DM SSE stream only fires while the DM list is open — without
-    // this, DM unread badges don't appear until the user navigates to the DM list.
-    void (async () => {
-      try {
-        const isMessageRequest = await isMessageRequestPromise;
-
-        // A message request doesn't bump the recipient's DM list (it lives in
-        // Message Requests until accepted).
-        emitDmListUpdate(
-          isMessageRequest ? [user.id] : [user.id, params.recipientId],
-          {
-            type: 'dm:list:update',
-            channelId: channel.id,
-            recipientId: params.recipientId,
-            message: {
-              id: message.id,
-              content: prepared.e2ee ? ENCRYPTED_PREVIEW : sanitizedContent.slice(0, 180),
-              authorId: user.id,
-              createdAt: message.createdAt,
-              // Encrypted: the envelope, so DM lists can decrypt the preview on the device.
-              ...(prepared.e2ee ? { encrypted: true, e2ee: prepared.e2ee } : {}),
-            },
-          }
-        );
-
-        const { fanoutToUsers, ackOwnMessage } = await import('@/lib/api/activity');
-        const createdAtIso = message.createdAt instanceof Date ? message.createdAt.toISOString() : new Date(message.createdAt ?? Date.now()).toISOString();
-        // Sending reads the DM up to your message, on all your devices.
-        ackOwnMessage(user.id, channel.id, message.id, createdAtIso);
-        if (isMessageRequest) {
-          // No badge, sound or push for a request: just refresh the
-          // recipient's Message Requests count.
-          fanoutToUsers({ userIds: [params.recipientId] }, {
-            type: 'message_request',
-            channelId: channel.id,
-            authorId: user.id,
-            authorName: user.displayName || user.username,
-            createdAt: createdAtIso,
-          });
-          return;
-        }
-        const { lookupMentionNames } = await import('@/lib/services/mentionNames');
-        const mentionNames = await lookupMentionNames([sanitizedContent.slice(0, 120)]);
-        fanoutToUsers(
-          { userIds: [params.recipientId] },
-          {
-            type: 'dm_activity',
-            channelId: channel.id,
-            messageId: message.id,
-            authorId: user.id,
-            authorName: user.displayName || user.username,
-            authorAvatar: user.avatar ?? null,
-            // Short plaintext preview for the recipient's notification
-            // (none for end-to-end encrypted messages: their envelope instead,
-            // decrypted on the recipient's devices for the notification).
-            preview: sanitizedContent.slice(0, 120),
-            mentionNames,
-            ...(prepared.e2ee ? { encrypted: true, e2ee: prepared.e2ee } : {}),
-            hasAttachments: Array.isArray(attachments) && attachments.length > 0,
-            hasSticker: Boolean(stickerData),
-            createdAt: createdAtIso,
-            ...(prepared.silent ? { silent: true } : {}),
-          },
-        );
-      } catch { /* best-effort */ }
-    })();
+    announceDmSend({ user, recipientId: params.recipientId, channel, message, prepared, isMessageRequest: isMessageRequestPromise });
 
     return messageData;
   }, {

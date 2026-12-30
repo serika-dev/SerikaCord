@@ -556,6 +556,15 @@ const internalRoutes = new Elysia({ prefix: '/internal' })
     const { tokaBotProfiles } = await import('@/lib/services/tokaAccess');
     return { bots: await tokaBotProfiles() };
   })
+  // A DM from Serika that Toka asks for, once per person and key (services/serikaDm.ts).
+  .post('/serika-dm', async ({ headers, body, set }) => {
+    const { isValidServiceKey } = await import('@/lib/services/auth');
+    if (!isValidServiceKey(headers['x-service-key'])) { set.status = 401; return { error: 'Unauthorized' }; }
+    const { readSerikaDm, sendSerikaDm } = await import('@/lib/services/serikaDm');
+    const dm = readSerikaDm(body);
+    if (!dm) { set.status = 400; return { error: 'Not a message' }; }
+    return { result: await sendSerikaDm(dm) };
+  })
   // Serika Accounts asks before giving someone a username: is there a bot or
   // system user here with that name (whatever its capitals)? People's own names
   // aren't told, accounts knows those.
